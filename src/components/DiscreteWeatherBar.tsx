@@ -2,13 +2,17 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   fetchFullWeather,
   DEFAULT_WEATHER_DATA,
+  loadSavedWeatherLocation,
+  saveWeatherLocation,
   type WeatherData,
   type DayForecast
 } from '../services/weatherService';
+import { GoogleMapsWeatherModal } from './GoogleMapsWeatherModal';
 
 export function DiscreteWeatherBar() {
   const [weather, setWeather] = useState<WeatherData>(DEFAULT_WEATHER_DATA);
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
+  const [isMapModalOpen, setIsMapModalOpen] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
   const [geoError, setGeoError] = useState<string | null>(null);
   const [usingGps, setUsingGps] = useState<boolean>(false);
@@ -23,14 +27,27 @@ export function DiscreteWeatherBar() {
     isPausedRef.current = isPaused;
   }, [isPaused]);
 
-  // Initialize weather on mount with Geolocation
+  // Initialize weather on mount with saved Google Maps pin or Geolocation
   useEffect(() => {
+    const saved = loadSavedWeatherLocation();
+    if (saved) {
+      setLoading(true);
+      setUsingGps(Boolean(saved.isGps));
+      fetchFullWeather(saved.lat, saved.lng, saved.label)
+        .then((data) => setWeather(data))
+        .catch(() => {})
+        .finally(() => setLoading(false));
+      return;
+    }
     loadWeatherWithGeolocation();
   }, []);
 
-  const loadWeatherWithGeolocation = () => {
+  const loadWeatherWithGeolocation = (forceGps = false) => {
     setLoading(true);
     setGeoError(null);
+    if (forceGps) {
+      saveWeatherLocation(null);
+    }
 
     if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
       navigator.geolocation.getCurrentPosition(
@@ -51,11 +68,11 @@ export function DiscreteWeatherBar() {
         async (error) => {
           console.warn('Geolocation denied or unavailable, using Paris default:', error.message);
           setUsingGps(false);
-          setGeoError('Position GPS non disponible • Météo Paris affichée');
+          setGeoError('Position GPS non disponible • Utilisez Google Maps pour choisir votre ville');
           try {
             const data = await fetchFullWeather(48.8566, 2.3522);
             setWeather(data);
-          } catch (e) {
+          } catch {
             // keep default
           } finally {
             setLoading(false);
@@ -119,8 +136,14 @@ export function DiscreteWeatherBar() {
 
   const handleRefresh = (e: React.MouseEvent) => {
     e.stopPropagation();
-    loadWeatherWithGeolocation();
+    loadWeatherWithGeolocation(true);
     setTimeLeft(5.0);
+  };
+
+  const handleOpenMapExplorer = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setIsExpanded(false);
+    setIsMapModalOpen(true);
   };
 
   // Artistic condition classifier for the 7-day forecast with exact matching icons
@@ -217,8 +240,17 @@ export function DiscreteWeatherBar() {
             </div>
           </div>
 
-          {/* Right: Fine call-to-action touch pill */}
+          {/* Right: Google Maps Weather Explorer shortcut + expand trigger */}
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleOpenMapExplorer}
+              className="px-2 py-0.5 rounded-full bg-[#f2ca50]/15 hover:bg-[#f2ca50] text-[#f2ca50] hover:text-[#0c1322] border border-[#d4af37]/45 text-[10px] font-sans font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+              title="Ouvrir Google Maps pour prévision météo & climat localisé"
+            >
+              <span className="material-symbols-outlined text-[12px]">pin_drop</span>
+              <span className="hidden xs:inline">Google Maps</span>
+            </button>
             <span className="text-[9px] uppercase tracking-[0.2em] font-sans font-semibold text-[#f2ca50]/80 group-hover:text-[#f2ca50] hidden sm:inline">
               Ouvrir (5s)
             </span>
@@ -258,8 +290,18 @@ export function DiscreteWeatherBar() {
               </div>
             </div>
 
-            {/* Controls: Countdown Timer + Pause + Refresh + Close */}
+            {/* Controls: Google Maps Explorer + Countdown Timer + Pause + Refresh + Close */}
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleOpenMapExplorer}
+                className="px-2.5 py-1 rounded-full bg-[#1e2738] hover:bg-[#0c1322] text-[#f2ca50] border border-[#b89033] text-[10px] font-sans font-bold uppercase tracking-wider flex items-center gap-1 cursor-pointer shadow-sm transition-colors"
+                title="Choisir un lieu précis sur Google Maps"
+              >
+                <span className="material-symbols-outlined text-[12px]">travel_explore</span>
+                <span>Google Maps</span>
+              </button>
+
               {/* Countdown badge with fine gold outline */}
               <div
                 className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#fdfbf7] border border-[#c4a253] text-[11px] font-mono font-bold text-[#8c6d23]"
@@ -580,23 +622,43 @@ export function DiscreteWeatherBar() {
 
             {/* Geolocation Notice (if fallback used) */}
             {geoError && (
-              <div className="text-[10px] text-[#8c6d23] bg-[#fbf6ea] border border-[#e2d4b7] rounded-lg px-3 py-1 flex items-center justify-between">
+              <div className="text-[10px] text-[#8c6d23] bg-[#fbf6ea] border border-[#e2d4b7] rounded-lg px-3 py-1 flex items-center justify-between gap-2 flex-wrap">
                 <span className="flex items-center gap-1.5">
                   <span className="text-xs">✦</span>
                   <span>{geoError}</span>
                 </span>
-                <button
-                  type="button"
-                  onClick={handleRefresh}
-                  className="underline font-serif text-[10px] cursor-pointer"
-                >
-                  Autoriser la géolocalisation
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={handleOpenMapExplorer}
+                    className="underline font-serif font-bold text-[10px] cursor-pointer text-[#2a1d0f]"
+                  >
+                    Choisir sur Google Maps
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRefresh}
+                    className="underline font-serif text-[10px] cursor-pointer"
+                  >
+                    Autoriser la géolocalisation
+                  </button>
+                </div>
               </div>
             )}
           </div>
         </div>
       )}
+
+      <GoogleMapsWeatherModal
+        isOpen={isMapModalOpen}
+        initialWeather={weather}
+        onClose={() => setIsMapModalOpen(false)}
+        onApplyWeatherLocation={(updated, fromGps) => {
+          setWeather(updated);
+          setUsingGps(fromGps);
+          setGeoError(null);
+        }}
+      />
     </aside>
   );
 }

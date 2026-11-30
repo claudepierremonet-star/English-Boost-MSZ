@@ -43,6 +43,7 @@ import { MasterSkillsView } from './MasterSkillsView';
 import { SkillAnalyticsRadialD3 } from './SkillAnalyticsRadialD3';
 import { ActiveMemoryPanel } from './ActiveMemoryPanel';
 import { PhoneticMasteryWidget } from './PhoneticMasteryWidget';
+import { SmartMemoryAnalyticsSection } from './SmartMemoryAnalyticsSection';
 import { ChartSectionSkeleton } from './SkeletonLoaders';
 
 interface CustomTooltipProps {
@@ -320,6 +321,7 @@ interface DashboardViewProps {
   onOpenFlashcards?: () => void;
   onNavigateLeaderboard?: () => void;
   onLaunchEcosystemModule?: (target: EcosystemLaunchTarget) => void;
+  onOpenSmartMemory?: (topic?: string) => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -329,7 +331,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenProfile,
   onOpenFlashcards,
   onNavigateLeaderboard,
-  onLaunchEcosystemModule
+  onLaunchEcosystemModule,
+  onOpenSmartMemory
 }) => {
   const shouldReduceMotion = useReducedMotion();
   const [dashboardTab, setDashboardTab] = useState<'all' | 'mastery' | 'analytics' | 'skill-analytics' | 'curriculum' | 'master-skills' | 'skills'>('all');
@@ -1319,6 +1322,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           user={user}
           avgScore={avgScore}
           scoreData={scoreData}
+          onOpenMasterSkills={() => setDashboardTab('master-skills')}
+        />
+      )}
+
+      {(dashboardTab === 'all' || dashboardTab === 'analytics' || dashboardTab === 'skill-analytics' || dashboardTab === 'mastery') && (
+        <SmartMemoryAnalyticsSection
+          user={user}
+          avgScore={avgScore}
+          onOpenSmartMemory={(topic) =>
+            onOpenSmartMemory
+              ? onOpenSmartMemory(topic)
+              : onLaunchEcosystemModule?.('smart_memory')
+          }
           onOpenMasterSkills={() => setDashboardTab('master-skills')}
         />
       )}

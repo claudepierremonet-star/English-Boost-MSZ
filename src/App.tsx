@@ -223,12 +223,21 @@ export default function App() {
   const [isCinemaOpen, setIsCinemaOpen] = useState<boolean>(false);
   const [isGrammarBattleOpen, setIsGrammarBattleOpen] = useState<boolean>(false);
   const [isPlacementModalOpen, setIsPlacementModalOpen] = useState<boolean>(false);
+  const [isGmpQuotaExceeded, setIsGmpQuotaExceeded] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleQuotaExceeded = () => setIsGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', handleQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', handleQuotaExceeded);
+  }, []);
   const [pendingDuelCode, setPendingDuelCode] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
     const raw = new URLSearchParams(window.location.search).get('duel');
     const clean = raw ? raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) : '';
     return clean.length >= 4 ? clean : null;
   });
+  const [smartMemoryInitialTopic, setSmartMemoryInitialTopic] = useState<string | null>(null);
   const [smartMemoryInitialTab, setSmartMemoryInitialTab] = useState<SmartMemoryHubTab>(() => {
     if (typeof window === 'undefined') return 'overview';
     const raw = new URLSearchParams(window.location.search).get('duel');
@@ -392,6 +401,7 @@ export default function App() {
         break;
       case 'smart_memory':
         setPendingDuelCode(null);
+        setSmartMemoryInitialTopic(null);
         setSmartMemoryInitialTab('overview');
         setIsSmartMemoryOpen(true);
         break;
@@ -582,6 +592,24 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0c1322] text-[#dce2f8] flex flex-col font-sans selection:bg-[#f2ca50] selection:text-[#3c2f00] relative">
+      {/* Case A Google Maps Platform Quota Notice Banner */}
+      {isGmpQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
+
       {/* Discrete 0.5cm - 1cm Floral Border Frame (Active when floral skin selected) */}
       <FloralBorderFrame />
 
@@ -1404,6 +1432,12 @@ export default function App() {
                     onOpenFlashcards={() => setIsFlashcardsOpen(true)}
                     onNavigateLeaderboard={() => setActiveTab('classement')}
                     onLaunchEcosystemModule={handleLaunchEcosystemModule}
+                    onOpenSmartMemory={(topic) => {
+                      setPendingDuelCode(null);
+                      setSmartMemoryInitialTopic(topic ?? null);
+                      setSmartMemoryInitialTab(topic ? 'study' : 'overview');
+                      setIsSmartMemoryOpen(true);
+                    }}
                   />
                   {/* Section 'Mon historique de progression' sous le composant DashboardView */}
                   <ProgressHistorySection user={user} />
@@ -1789,9 +1823,11 @@ export default function App() {
             userDisplayName={user.displayName}
             initialTab={smartMemoryInitialTab}
             initialDuelCode={pendingDuelCode}
+            initialTopic={smartMemoryInitialTopic}
             onClose={() => {
               setIsSmartMemoryOpen(false);
               setPendingDuelCode(null);
+              setSmartMemoryInitialTopic(null);
               setSmartMemoryInitialTab('overview');
             }}
             onXpEarned={(xp) => {

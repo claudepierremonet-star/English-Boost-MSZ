@@ -1,7 +1,13 @@
+import type {
+  ClimateComfortSummary,
+  HourlyClimatePoint,
+  PollenCategoryItem,
+  WeatherAlertItem
+} from '../utils/googleWeatherMapper';
+
 /**
- * Weather & Environmental Service
- * Real-time geolocation, 7-day forecast, wind (km/h), air quality & pollen
- * Powered by Open-Meteo (No API key required, reliable & accurate)
+ * Weather, Climate & Environmental Service
+ * Localized geolocation, Google Maps Weather/Air Quality/Pollen proxy, 24h & 7-day forecast
  */
 
 export interface DayForecast {
@@ -24,6 +30,8 @@ export interface AirQualityData {
   pm10: number;
   no2: number;
   ozone: number;
+  dominantPollutant?: string;
+  healthRecommendation?: string;
   pollenLevel: 'Faible' | 'Modéré' | 'Élevé' | 'Très Élevé';
   pollenColor: string;
   grassPollen: number;
@@ -31,15 +39,35 @@ export interface AirQualityData {
   olivePollen: number;
 }
 
+export interface SavedWeatherLocation {
+  lat: number;
+  lng: number;
+  label?: string;
+  isGps?: boolean;
+}
+
 export interface WeatherData {
   city: string;
   region: string;
+  country?: string;
+  formattedAddress?: string;
+  plusCode?: string;
+  timeZoneId?: string;
   latitude: number;
   longitude: number;
   currentTemp: number;
   apparentTemp: number;
+  dewPoint?: number;
   humidity: number;
+  uvIndex?: number;
+  cloudCover?: number;
+  visibilityKm?: number;
+  pressureHpa?: number;
+  precipProb?: number;
+  precipMm?: number;
+  thunderstormProb?: number;
   windSpeedKmH: number;
+  windGustKmH?: number;
   windDirectionDeg: number;
   windDirectionCompass: string;
   weatherCode: number;
@@ -49,9 +77,55 @@ export interface WeatherData {
   isSnowing: boolean;
   isFoggy: boolean;
   isSunny: boolean;
+  sunriseTime?: string;
+  sunsetTime?: string;
+  temp24hMin?: number;
+  temp24hMax?: number;
+  temp24hDelta?: number;
   weeklyForecast: DayForecast[];
+  hourlyForecast?: HourlyClimatePoint[];
+  activeAlerts?: WeatherAlertItem[];
+  pollenTypes?: PollenCategoryItem[];
+  climateSummary?: ClimateComfortSummary;
+  dataSourceLabel?: string;
+  quotaExceeded?: boolean;
   airQuality: AirQualityData;
   updatedAt: string;
+}
+
+const WEATHER_LOCATION_STORAGE_KEY = 'eb_weather_selected_location_v1';
+
+export function loadSavedWeatherLocation(): SavedWeatherLocation | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(WEATHER_LOCATION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SavedWeatherLocation;
+    if (
+      typeof parsed?.lat === 'number' &&
+      typeof parsed?.lng === 'number' &&
+      Number.isFinite(parsed.lat) &&
+      Number.isFinite(parsed.lng)
+    ) {
+      return parsed;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+export function saveWeatherLocation(loc: SavedWeatherLocation | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!loc) {
+      window.localStorage.removeItem(WEATHER_LOCATION_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(WEATHER_LOCATION_STORAGE_KEY, JSON.stringify(loc));
+    }
+  } catch {
+    // ignore storage errors
+  }
 }
 
 // Convert WMO Weather Code to French descriptive condition & icon
@@ -108,7 +182,7 @@ export function degToCompass(deg: number): string {
   return directions[index];
 }
 
-// Evaluate European AQI scale (1: Très Bon, 2: Bon, 3: Modéré, 4: Mauvais, 5: Très Mauvais)
+// Evaluate European AQI scale
 export function evaluateAqi(aqi: number): { label: string; color: string } {
   if (aqi <= 20) return { label: 'Excellent', color: 'text-emerald-400' };
   if (aqi <= 40) return { label: 'Bon', color: 'text-green-400' };
@@ -128,18 +202,28 @@ export function evaluatePollen(grass: number, birch: number, olive: number): { l
 }
 
 const DAYS_FR = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
-const DAYS_SHORT_FR = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
 
 // Fallback Default Data (Paris / Île-de-France)
 export const DEFAULT_WEATHER_DATA: WeatherData = {
   city: 'Paris',
   region: 'Île-de-France',
+  country: 'France',
+  formattedAddress: 'Paris, Île-de-France, France',
+  timeZoneId: 'Europe/Paris',
   latitude: 48.8566,
   longitude: 2.3522,
   currentTemp: 18,
   apparentTemp: 17,
+  dewPoint: 9,
   humidity: 62,
+  uvIndex: 4,
+  cloudCover: 22,
+  visibilityKm: 16,
+  pressureHpa: 1018,
+  precipProb: 10,
+  precipMm: 0,
   windSpeedKmH: 14,
+  windGustKmH: 21,
   windDirectionDeg: 230,
   windDirectionCompass: 'SO',
   weatherCode: 1,
@@ -175,8 +259,24 @@ export const DEFAULT_WEATHER_DATA: WeatherData = {
   updatedAt: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
 };
 
+function notifyQuotaExceededIfApplicable(status: number, payload: unknown): void {
+  if (typeof window === 'undefined') return;
+  const errStatus =
+    payload && typeof payload === 'object'
+      ? (payload as { error?: { status?: string }; quotaExceeded?: boolean })
+      : null;
+
+  if (
+    status === 429 ||
+    errStatus?.quotaExceeded === true ||
+    errStatus?.error?.status === 'RESOURCE_EXHAUSTED'
+  ) {
+    window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+  }
+}
+
 /**
- * Fetch city name from coordinates via reverse geocoding
+ * Fetch city name from coordinates via fallback reverse geocoding
  */
 async function fetchCityName(lat: number, lon: number): Promise<{ city: string; region: string }> {
   try {
@@ -190,22 +290,46 @@ async function fetchCityName(lat: number, lon: number): Promise<{ city: string; 
       const region = data.principalSubdivision || data.countryName || 'France';
       return { city, region };
     }
-  } catch (e) {
+  } catch {
     // Graceful fallback
   }
   return { city: 'Position Géolocalisée', region: 'En Direct' };
 }
 
 /**
- * Fetch full real-time weather, 7-day forecast, wind, air pollution & pollen
+ * Fetch full real-time localized weather, climate, 24h & 7-day forecast, wind, air quality & pollen.
+ * Routes through backend Google Maps Weather/Air Quality/Pollen/Geocoding proxy first, with clean Open-Meteo fallback.
  */
-export async function fetchFullWeather(lat: number, lon: number): Promise<WeatherData> {
+export async function fetchFullWeather(
+  lat: number,
+  lon: number,
+  overrideLabel?: string
+): Promise<WeatherData> {
+  try {
+    const params = new URLSearchParams({
+      lat: String(lat),
+      lng: String(lon)
+    });
+    if (overrideLabel?.trim()) {
+      params.set('label', overrideLabel.trim());
+    }
+    const proxyRes = await fetch(`/api/weather/localized?${params.toString()}`, {
+      signal: AbortSignal.timeout(9000)
+    });
+    const proxyJson = await proxyRes.json().catch(() => null);
+    notifyQuotaExceededIfApplicable(proxyRes.status, proxyJson);
+
+    if (proxyRes.ok && proxyJson && typeof proxyJson.currentTemp === 'number') {
+      return proxyJson as WeatherData;
+    }
+  } catch {
+    // Fall back to direct Open-Meteo client query if server route unavailable
+  }
+
   const { city, region } = await fetchCityName(lat, lon);
+  const displayCity = overrideLabel?.trim() || city;
 
-  // 1. Weather & 7-Day Forecast
   const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,wind_direction_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max&wind_speed_unit=kmh&timezone=auto`;
-
-  // 2. Air Quality & Pollen
   const airUrl = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=european_aqi,pm10,pm2_5,nitrogen_dioxide,ozone,alder_pollen,birch_pollen,grass_pollen,olive_pollen&timezone=auto`;
 
   const [weatherRes, airRes] = await Promise.allSettled([
@@ -226,7 +350,7 @@ export async function fetchFullWeather(lat: number, lon: number): Promise<Weathe
   if (!weatherJson || !weatherJson.current) {
     return {
       ...DEFAULT_WEATHER_DATA,
-      city,
+      city: displayCity,
       region,
       latitude: lat,
       longitude: lon
@@ -236,7 +360,6 @@ export async function fetchFullWeather(lat: number, lon: number): Promise<Weathe
   const cur = weatherJson.current;
   const parsedCur = parseWmoWeather(cur.weather_code);
 
-  // Parse 7-day forecast
   const weeklyForecast: DayForecast[] = [];
   if (weatherJson.daily && weatherJson.daily.time) {
     const daily = weatherJson.daily;
@@ -266,7 +389,6 @@ export async function fetchFullWeather(lat: number, lon: number): Promise<Weathe
     }
   }
 
-  // Parse Air Quality & Pollen
   const airCur = airJson?.current || {};
   const aqiVal = Math.round(airCur.european_aqi ?? 32);
   const aqiMeta = evaluateAqi(aqiVal);
@@ -291,8 +413,9 @@ export async function fetchFullWeather(lat: number, lon: number): Promise<Weathe
   };
 
   return {
-    city,
+    city: displayCity,
     region,
+    formattedAddress: `${displayCity}, ${region}`,
     latitude: lat,
     longitude: lon,
     currentTemp: Math.round(cur.temperature_2m),

@@ -61,6 +61,7 @@ export interface SmartMemoryHubModalProps {
   initialMode?: SmartMemoryLearningMode;
   userDisplayName?: string;
   initialDuelCode?: string | null;
+  initialTopic?: string | null;
 }
 
 const TYPE_META: Record<
@@ -104,7 +105,8 @@ export const SmartMemoryHubModal: React.FC<SmartMemoryHubModalProps> = ({
   initialTab = 'overview',
   initialMode = 'flashcards',
   userDisplayName = 'Joueur',
-  initialDuelCode = null
+  initialDuelCode = null,
+  initialTopic = null
 }) => {
   const shouldReduceMotion = useReducedMotion();
   const timezone = useMemo(() => getUserTimezone(), []);
@@ -283,6 +285,34 @@ export const SmartMemoryHubModal: React.FC<SmartMemoryHubModalProps> = ({
     },
     [resetQuestionInputs]
   );
+
+  const lastAutoLaunchedTopicRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isOpen) {
+      lastAutoLaunchedTopicRef.current = null;
+      return;
+    }
+    if (isLoading || !initialTopic) return;
+    if (lastAutoLaunchedTopicRef.current === initialTopic) return;
+
+    const matchingItems = SMART_MEMORY_CATALOG.filter(
+      (item) => item.topic === initialTopic
+    ).sort((a, b) => {
+      const ra = recordsMap.get(a.itemId)?.retentionScore ?? 55;
+      const rb = recordsMap.get(b.itemId)?.retentionScore ?? 55;
+      return ra - rb;
+    });
+
+    if (matchingItems.length > 0) {
+      lastAutoLaunchedTopicRef.current = initialTopic;
+      launchStudySession(
+        matchingItems.slice(0, 12),
+        `Révision ciblée · ${initialTopic}`,
+        'flashcards',
+        'targeted'
+      );
+    }
+  }, [isOpen, isLoading, initialTopic, recordsMap, launchStudySession]);
 
   const currentItem = sessionQueue[queueIndex] || null;
   const currentExercise = useMemo(() => {

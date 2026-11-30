@@ -14,6 +14,8 @@ import {
   getSkillInstructionsDetails
 } from './skills/skillsStore.ts';
 import { attachSmartMemoryDuelWebSocket } from './server/smartMemoryDuelServer.ts';
+import { createGoogleWeatherRouter } from './server/googleWeatherRoutes.ts';
+import { createGoogleWeatherRouter } from './server/googleWeatherRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -238,6 +240,10 @@ async function startServer(): Promise<void> {
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });
   });
+
+  app.use(createGoogleWeatherRouter());
+
+  app.use(createGoogleWeatherRouter());
 
   app.post('/api/gemini/word-insight', async (req: Request, res: Response) => {
     const body = (req.body || {}) as WordInsightRequestBody;
