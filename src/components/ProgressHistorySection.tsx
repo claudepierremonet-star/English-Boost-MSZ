@@ -3,10 +3,12 @@ import { motion, AnimatePresence } from 'framer-motion';
 import type {
   UserProfile,
   ProgressChartAnnotation,
-  ChartAnnotationCategory
+  ChartAnnotationCategory,
+  LearningAttempt
 } from '../firebase/types';
 import {
   getThirtyDayWeeklyXpHistory,
+  getUserLearningAttempts,
   getChartAnnotations,
   saveChartAnnotation,
   deleteChartAnnotation,
@@ -14,6 +16,9 @@ import {
   type ThirtyDayDailyXpPoint,
   type ThirtyDayWeeklyXpResult
 } from '../firebase/client';
+import { getLocalCompletedLessonDates } from '../services/adaptiveEngine';
+import { buildLessonCompletionTimeline } from '../utils/lessonCompletionTimeline';
+import { LessonCompletionHeatmap } from './LessonCompletionHeatmap';
 import { exportProgressReportPdf } from '../utils/progressPdfExporter';
 import {
   ResponsiveContainer,
@@ -192,6 +197,11 @@ export const ProgressHistorySection: React.FC<ProgressHistorySectionProps> = ({
   className = ''
 }) => {
   const [historyData, setHistoryData] = useState<ThirtyDayWeeklyXpResult | null>(null);
+  const [attempts, setAttempts] = useState<LearningAttempt[]>([]);
+  const [lessonCompletionDates, setLessonCompletionDates] = useState<Record<string, string>>(() =>
+    getLocalCompletedLessonDates()
+  );
+  const [refreshTick, setRefreshTick] = useState<number>(0);
   const [granularity, setGranularity] = useState<ChartGranularity>('weekly');
   const [loading, setLoading] = useState<boolean>(true);
 
@@ -230,8 +240,20 @@ export const ProgressHistorySection: React.FC<ProgressHistorySectionProps> = ({
         setAnnotations(getChartAnnotations());
       }
     };
+    const onAttemptsUpdated = () => {
+      setRefreshTick((t) => t + 1);
+    };
+    const onLessonsUpdated = () => {
+      setLessonCompletionDates(getLocalCompletedLessonDates());
+    };
     window.addEventListener('eb_chart_annotations_updated', onAnnotationsUpdated);
-    return () => window.removeEventListener('eb_chart_annotations_updated', onAnnotationsUpdated);
+    window.addEventListener('eb_attempts_updated', onAttemptsUpdated);
+    window.addEventListener('eb_lessons_completed_updated', onLessonsUpdated);
+    return () => {
+      window.removeEventListener('eb_chart_annotations_updated', onAnnotationsUpdated);
+      window.removeEventListener('eb_attempts_updated', onAttemptsUpdated);
+      window.removeEventListener('eb_lessons_completed_updated', onLessonsUpdated);
+    };
   }, []);
 
   useEffect(() => {
@@ -240,9 +262,14 @@ export const ProgressHistorySection: React.FC<ProgressHistorySectionProps> = ({
     async function loadData() {
       try {
         setLoading(true);
-        const result = await getThirtyDayWeeklyXpHistory(user?.uid, user?.stats?.weeklyXp || 0);
+        const [result, attemptsRes] = await Promise.all([
+          getThirtyDayWeeklyXpHistory(user?.uid, user?.stats?.weeklyXp || 0),
+          getUserLearningAttempts(user?.uid, 250)
+        ]);
         if (isMounted) {
           setHistoryData(result);
+          setAttempts(attemptsRes.attempts || []);
+          setLessonCompletionDates(getLocalCompletedLessonDates());
         }
       } catch (err) {
         console.warn("Erreur lors du chargement de l'historique XP sur 30 jours :", err);
@@ -258,7 +285,18 @@ export const ProgressHistorySection: React.FC<ProgressHistorySectionProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [user?.uid, user?.stats?.totalXp, user?.stats?.weeklyXp]);
+  }, [user?.uid, user?.stats?.totalXp, user?.stats?.weeklyXp, user?.stats?.completedModules, refreshTick]);
+
+  const lessonTimelineSummary = useMemo(
+    () =>
+      buildLessonCompletionTimeline({
+        attempts,
+        lessonCompletionDates,
+        studyMinutesToday: user?.stats?.studyMinutesToday ?? 0,
+        streakDays: user?.stats?.streakDays ?? 0
+      }),
+    [attempts, lessonCompletionDates, user?.stats?.studyMinutesToday, user?.stats?.streakDays]
+  );
 
   const weeklyPoints = historyData?.weeklyHistory || [];
   const dailyPoints = historyData?.dailyHistory || [];
@@ -1028,6 +1066,16 @@ export const ProgressHistorySection: React.FC<ProgressHistorySectionProps> = ({
           Cliquez sur un point du graphique pour y épingler un événement personnel.
         </span>
       </div>
+
+      {/* Chronologie D3 de complétion des leçons (Heatmap 30 jours) */}
+      <LessonCompletionHeatmap
+        summary={lessonTimelineSummary}
+        loading={loading}
+        onAnnotateDay={(dateKey) => {
+          setGranularity('daily');
+          openComposerForPoint(dateKey);
+        }}
+      />
     </section>
   );
 };

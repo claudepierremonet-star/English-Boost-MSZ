@@ -1,22 +1,26 @@
 import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import type { MiniGameMeta, ArcadeProgressionState } from '../data/twentyGamesData';
+import { resolveGame20SkillsProfile } from '../utils/games20SkillsEngine';
 
 interface StackedGamesShowcaseProps {
   games: MiniGameMeta[];
   isGameUnlocked: (game: MiniGameMeta) => boolean;
   onSelectGame: (game: MiniGameMeta) => void;
   progression: ArcadeProgressionState;
+  enabledSkillIds?: Set<string>;
 }
 
 export const StackedGamesShowcase: React.FC<StackedGamesShowcaseProps> = ({
   games,
   isGameUnlocked,
   onSelectGame,
-  progression
+  progression,
+  enabledSkillIds
 }) => {
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
   const [hoveredCardId, setHoveredCardId] = useState<string | null>(null);
+  const shouldReduceMotion = useReducedMotion();
 
   // When stacked/collapsed, we show 5 preview cards + 1 final card indicating the remaining items
   const STACK_PREVIEW_COUNT = 5;
@@ -91,16 +95,16 @@ export const StackedGamesShowcase: React.FC<StackedGamesShowcaseProps> = ({
               className="cursor-pointer group py-2"
               title="Cliquez pour déployer en éventail les 21 jeux"
             >
-              {/* Stack Prompt Pill */}
+              {/* Stack Prompt Line */}
               <div className="flex items-center justify-between mb-4 text-xs font-mono">
                 <span className="text-[#dce2f8] flex items-center gap-1.5 group-hover:text-[#f2ca50] transition-colors">
-                  <span className="material-symbols-outlined text-sm text-[#f2ca50] animate-pulse">
+                  <span className="material-symbols-outlined text-sm text-[#f2ca50]">
                     touch_app
                   </span>
-                  <span>Cliquez sur le deck pour déployer en éventail</span>
+                  <span>Cliquez sur le deck pour déployer en éventail 3D</span>
                 </span>
                 <span className="text-[11px] text-[#94a3b8] group-hover:text-[#f2ca50] transition-colors flex items-center gap-1 font-bold">
-                  <span>Voir tous les 21 jeux</span>
+                  <span>Voir tous les {games.length} jeux</span>
                   <span className="material-symbols-outlined text-xs">arrow_forward</span>
                 </span>
               </div>
@@ -111,24 +115,28 @@ export const StackedGamesShowcase: React.FC<StackedGamesShowcaseProps> = ({
                   {previewGames.map((game, index) => {
                     const unlocked = isGameUnlocked(game);
                     const isCompleted = progression.completedGames.includes(game.id);
+                    const profile = resolveGame20SkillsProfile(game, enabledSkillIds);
 
                     return (
                       <motion.div
                         key={game.id}
                         initial={false}
-                        whileHover={{
-                          y: -14,
-                          scale: 1.05,
-                          zIndex: 40,
-                          transition: { duration: 0.2 }
-                        }}
+                        whileHover={
+                          shouldReduceMotion
+                            ? undefined
+                            : {
+                                y: -14,
+                                scale: 1.05,
+                                zIndex: 40,
+                                transition: { duration: 0.2 }
+                              }
+                        }
                         style={{
                           zIndex: index + 1,
-                          // Le chevauchement sur un tiers de la largeur :
-                          // Première carte sans marge négative, cartes suivantes avec -ml-[33.33%] de la largeur de carte (~65px sur 195px)
-                          marginLeft: index === 0 ? 0 : '-65px'
+                          marginLeft: index === 0 ? 0 : '-65px',
+                          borderColor: unlocked ? `${profile.primaryAccentHex}70` : undefined
                         }}
-                        className={`relative w-[190px] sm:w-[210px] h-[220px] rounded-2xl p-4 flex flex-col justify-between shrink-0 shadow-[-8px_4px_24px_rgba(0,0,0,0.65),0_0_12px_rgba(0,0,0,0.4)] border transition-all duration-300 ${
+                        className={`relative w-[190px] sm:w-[210px] h-[226px] rounded-2xl p-4 flex flex-col justify-between shrink-0 shadow-[-8px_4px_24px_rgba(0,0,0,0.65),0_0_12px_rgba(0,0,0,0.4)] border transition-all duration-300 ${
                           unlocked
                             ? `bg-gradient-to-b ${game.bgGradient} ${game.borderColor}`
                             : 'bg-[#10141f] border-stone-800'
@@ -141,7 +149,7 @@ export const StackedGamesShowcase: React.FC<StackedGamesShowcaseProps> = ({
 
                         {/* Top Card Badge: Number & Status */}
                         <div className="flex items-center justify-between">
-                          <span className="px-2 py-0.5 rounded-md bg-[#0c1322]/80 border border-white/10 text-[10px] font-mono font-bold text-[#f2ca50]">
+                          <span className="px-2 py-0.5 rounded-md bg-[#0c1322]/80 border border-white/10 text-[10px] font-mono tabular-nums font-bold text-[#f2ca50]">
                             #{game.number.toString().padStart(2, '0')}
                           </span>
                           <span
@@ -153,18 +161,21 @@ export const StackedGamesShowcase: React.FC<StackedGamesShowcaseProps> = ({
                                 : 'bg-stone-800 text-stone-400'
                             }`}
                           >
-                            {unlocked ? (isCompleted ? 'Validé ✓' : 'Prêt') : '🔒 Verrouillé'}
+                            {unlocked ? (isCompleted ? 'Validé' : 'Prêt') : 'Verrouillé'}
                           </span>
                         </div>
 
                         {/* Center Icon & Name Preview */}
                         <div className="my-auto text-center flex flex-col items-center">
                           <div
-                            className={`w-12 h-12 rounded-xl flex items-center justify-center text-2xl shadow-inner mb-2 ${
+                            className={`w-12 h-12 rounded-xl flex items-center justify-center text-2xl shadow-inner mb-2 border ${
                               unlocked
-                                ? 'bg-[#0c1322]/80 text-[#f2ca50] border border-[#f2ca50]/40'
-                                : 'bg-stone-900 text-stone-500'
+                                ? 'bg-[#0c1322]/90 border-[#f2ca50]/40'
+                                : 'bg-stone-900 text-stone-500 border-stone-800'
                             }`}
+                            style={
+                              unlocked ? { color: profile.primaryAccentHex } : undefined
+                            }
                           >
                             <span className="material-symbols-outlined text-2xl">
                               {unlocked ? game.icon : 'lock'}
@@ -174,12 +185,15 @@ export const StackedGamesShowcase: React.FC<StackedGamesShowcaseProps> = ({
                             {game.title}
                           </h4>
                           <span className="text-[10px] font-mono text-[#94a3b8] line-clamp-1 mt-0.5">
-                            {game.category}
+                            {profile.primarySkills
+                              .slice(0, 2)
+                              .map((s) => s.shortLabel)
+                              .join(' · ')}
                           </span>
                         </div>
 
                         {/* Bottom Tag */}
-                        <div className="pt-2 border-t border-white/10 flex items-center justify-between text-[10px] font-mono text-[#cbd5e1]">
+                        <div className="pt-2 border-t border-white/10 flex items-center justify-between text-[10px] font-mono tabular-nums text-[#cbd5e1]">
                           <span>{game.difficulty}</span>
                           <span className="text-[#f2ca50] font-bold">+{game.xpReward} XP</span>
                         </div>
@@ -191,24 +205,28 @@ export const StackedGamesShowcase: React.FC<StackedGamesShowcaseProps> = ({
                       DERNIER ÉLÉMENT : INDIQUE LE NOMBRE D'ÉLÉMENTS RESTANTS (+16)
                       ========================================================== */}
                   <motion.div
-                    whileHover={{
-                      y: -14,
-                      scale: 1.06,
-                      zIndex: 50,
-                      transition: { duration: 0.2 }
-                    }}
+                    whileHover={
+                      shouldReduceMotion
+                        ? undefined
+                        : {
+                            y: -14,
+                            scale: 1.06,
+                            zIndex: 50,
+                            transition: { duration: 0.2 }
+                          }
+                    }
                     style={{
                       zIndex: STACK_PREVIEW_COUNT + 1,
-                      marginLeft: '-65px' // Chevauchement sur 1/3 de la largeur
+                      marginLeft: '-65px'
                     }}
-                    className="relative w-[190px] sm:w-[210px] h-[220px] rounded-2xl p-4 flex flex-col justify-between shrink-0 shadow-[-10px_6px_30px_rgba(242,202,80,0.35),0_0_20px_rgba(0,0,0,0.8)] border-2 border-[#f2ca50] bg-gradient-to-br from-[#2a2212] via-[#1c180e] to-[#0c1322] group-hover:shadow-[0_0_25px_rgba(242,202,80,0.5)] transition-all"
+                    className="relative w-[190px] sm:w-[210px] h-[226px] rounded-2xl p-4 flex flex-col justify-between shrink-0 shadow-[-10px_6px_30px_rgba(242,202,80,0.35),0_0_20px_rgba(0,0,0,0.8)] border-2 border-[#f2ca50] bg-gradient-to-br from-[#2a2212] via-[#1c180e] to-[#0c1322] group-hover:shadow-[0_0_25px_rgba(242,202,80,0.5)] transition-all"
                   >
                     {/* Header Badge */}
                     <div className="flex items-center justify-between">
                       <span className="px-2 py-0.5 rounded-md bg-[#f2ca50] text-[#2c1d00] text-[10px] font-mono font-black">
                         SUITE DU DECK
                       </span>
-                      <span className="w-2 h-2 rounded-full bg-[#f2ca50] animate-ping" />
+                      <span className="w-2 h-2 rounded-full bg-[#f2ca50]" aria-hidden="true" />
                     </div>
 
                     {/* Grand Compteur d'Éléments Restants (+16 RESTANTS) */}
@@ -225,7 +243,7 @@ export const StackedGamesShowcase: React.FC<StackedGamesShowcaseProps> = ({
                         Jeux Restants
                       </span>
                       <span className="text-[9px] text-[#cbd5e1] font-mono mt-0.5">
-                        (21 jeux au total)
+                        ({games.length} jeux au total)
                       </span>
                     </div>
 
@@ -276,25 +294,36 @@ export const StackedGamesShowcase: React.FC<StackedGamesShowcaseProps> = ({
               </div>
 
               {/* Fanned-out Grid / Cards Array of all 21 games */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5">
+              <div
+                className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5"
+                style={{ perspective: '1100px' }}
+              >
                 {games.map((game, idx) => {
                   const unlocked = isGameUnlocked(game);
                   const isCompleted = progression.completedGames.includes(game.id);
+                  const profile = resolveGame20SkillsProfile(game, enabledSkillIds);
+                  const isHovered = hoveredCardId === game.id;
 
-                  // Calculate a subtle fan rotation angle for visual beauty
+                  // Calculate a subtle fan rotation angle for initial entry
                   const fanAngle = Math.max(-6, Math.min(6, (idx - 10) * 0.6));
 
                   return (
                     <motion.div
                       key={game.id}
-                      initial={{ opacity: 0, y: 18, rotate: fanAngle }}
+                      initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 18, rotate: fanAngle }}
                       animate={{ opacity: 1, y: 0, rotate: 0 }}
-                      transition={{ delay: idx * 0.02, duration: 0.3 }}
-                      whileHover={{
-                        y: -8,
-                        scale: 1.03,
-                        boxShadow: '0 15px 30px -5px rgba(242, 202, 80, 0.25)'
-                      }}
+                      transition={{ delay: shouldReduceMotion ? 0 : idx * 0.02, duration: 0.3 }}
+                      whileHover={
+                        shouldReduceMotion
+                          ? undefined
+                          : {
+                              y: -8,
+                              scale: 1.03,
+                              rotateX: 4,
+                              rotateY: -4,
+                              boxShadow: `0 18px 34px -8px ${profile.primaryAccentHex}38`
+                            }
+                      }
                       onMouseEnter={() => setHoveredCardId(game.id)}
                       onMouseLeave={() => setHoveredCardId(null)}
                       onClick={() => onSelectGame(game)}
@@ -304,26 +333,47 @@ export const StackedGamesShowcase: React.FC<StackedGamesShowcaseProps> = ({
                           : 'bg-[#10141f] border-stone-800 opacity-80 hover:opacity-100'
                       }`}
                     >
-                      {/* Top Bar: Number & Category Badge */}
+                      {/* Specular Accent Rim */}
+                      {unlocked && (
+                        <div
+                          className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] transition-opacity"
+                          style={{
+                            opacity: isHovered ? 1 : 0.55,
+                            background: `linear-gradient(90deg, transparent, ${profile.primaryAccentHex}, transparent)`
+                          }}
+                          aria-hidden="true"
+                        />
+                      )}
+
+                      {/* Top Bar: Number & Difficulty */}
                       <div className="flex items-center justify-between mb-2">
-                        <span className="px-2 py-0.5 rounded-md bg-[#0c1322]/85 border border-white/10 text-[10px] font-mono font-bold text-[#f2ca50]">
+                        <span className="px-2 py-0.5 rounded-md bg-[#0c1322]/85 border border-white/10 text-[10px] font-mono tabular-nums font-bold text-[#f2ca50]">
                           JEU #{game.number.toString().padStart(2, '0')}
                         </span>
                         <span
-                          className={`text-[9px] font-mono px-2 py-0.5 rounded-full font-bold border ${game.badgeColor}`}
+                          className="text-[10px] font-mono font-semibold"
+                          style={{ color: unlocked ? profile.primaryAccentHex : '#94a3b8' }}
                         >
-                          {game.category}
+                          {game.difficulty}
                         </span>
                       </div>
 
                       {/* Icon & Full Game Title */}
                       <div className="my-2 flex items-center gap-3">
                         <div
-                          className={`w-11 h-11 rounded-xl flex items-center justify-center text-xl shrink-0 shadow-inner ${
+                          className={`w-11 h-11 rounded-xl flex items-center justify-center text-xl shrink-0 shadow-inner border ${
                             unlocked
-                              ? 'bg-[#0c1322] text-[#f2ca50] border border-[#f2ca50]/40'
-                              : 'bg-stone-900 text-stone-500 border border-stone-800'
+                              ? 'bg-[#0c1322]'
+                              : 'bg-stone-900 text-stone-500 border-stone-800'
                           }`}
+                          style={
+                            unlocked
+                              ? {
+                                  borderColor: `${profile.primaryAccentHex}55`,
+                                  color: isCompleted ? '#34d399' : profile.primaryAccentHex
+                                }
+                              : undefined
+                          }
                         >
                           <span className="material-symbols-outlined text-2xl">
                             {unlocked ? game.icon : 'lock'}
@@ -339,14 +389,24 @@ export const StackedGamesShowcase: React.FC<StackedGamesShowcaseProps> = ({
                         </div>
                       </div>
 
-                      {/* Difficulty, Level & Reward */}
-                      <div className="pt-2 border-t border-white/10 flex items-center justify-between text-[10px] font-mono">
-                        <span className="text-[#94a3b8]">{game.difficulty}</span>
-                        <div className="flex items-center gap-1.5">
-                          {isCompleted && (
-                            <span className="text-emerald-400 font-bold">✓ Fait</span>
+                      {/* 20-Skills Attribution & Reward */}
+                      <div className="pt-2 border-t border-white/10 space-y-1.5">
+                        <p className="text-[10px] font-mono text-[#8da2cb] truncate">
+                          {profile.primarySkills
+                            .slice(0, 3)
+                            .map((s) => s.shortLabel)
+                            .join(' · ')}
+                        </p>
+
+                        <div className="flex items-center justify-between text-[10px] font-mono tabular-nums">
+                          {isCompleted ? (
+                            <span className="text-emerald-400 font-bold">Validé</span>
+                          ) : (
+                            <span className="text-[#94a3b8] truncate">
+                              {profile.uxBoostHeadlineFr.split('·')[0].trim()}
+                            </span>
                           )}
-                          <span className="px-1.5 py-0.5 rounded bg-[#f2ca50]/15 text-[#f2ca50] font-bold">
+                          <span className="px-1.5 py-0.5 rounded bg-[#f2ca50]/15 text-[#f2ca50] font-bold shrink-0">
                             +{game.xpReward} XP
                           </span>
                         </div>
@@ -354,7 +414,7 @@ export const StackedGamesShowcase: React.FC<StackedGamesShowcaseProps> = ({
 
                       {/* Action Prompt */}
                       <div className="mt-2.5 pt-1.5 border-t border-white/5 flex items-center justify-between text-[11px] font-mono font-bold text-[#f2ca50]">
-                        <span>{unlocked ? 'Lancer la partie' : 'Niveau requis'}</span>
+                        <span>{unlocked ? 'Lancer la partie' : `Niveau ${game.requiredLevel} requis`}</span>
                         <span className="material-symbols-outlined text-xs">
                           {unlocked ? 'play_arrow' : 'lock'}
                         </span>

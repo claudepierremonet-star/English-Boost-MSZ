@@ -78,7 +78,7 @@ export const ARCADE_DIFFICULTY_TIERS: Record<ArcadeDifficultyTierKey, ArcadeDiff
 export interface ArcadeProgressionState {
   points: number; // Total points cumulés (+10 par victoire, -5 par défaite)
   level: number; // 1 to 99
-  unlockedMaxGameNumber: number; // 1 to 20
+  unlockedMaxGameNumber: number; // 1 to 21
   completedGames: string[]; // IDs des jeux validés
   activeSession?: {
     gameId: string;
@@ -144,7 +144,8 @@ export function getStoredArcadeProgression(): ArcadeProgressionState {
       const parsed = JSON.parse(raw);
       const points = Math.max(0, Number(parsed.points) || 0);
       const level = Math.min(99, Math.max(1, Math.floor(points / 100) + 1));
-      const unlockedMaxGameNumber = Math.max(1, Math.min(20, Number(parsed.unlockedMaxGameNumber) || 1));
+      const maxGameNumber = TWENTY_GAMES_METADATA.length || 21;
+      const unlockedMaxGameNumber = Math.max(1, Math.min(maxGameNumber, Number(parsed.unlockedMaxGameNumber) || 1));
       const completedGames = Array.isArray(parsed.completedGames) ? parsed.completedGames : [];
       return { points, level, unlockedMaxGameNumber, completedGames, activeSession: parsed.activeSession || null };
     }
@@ -1933,25 +1934,88 @@ export const SPEED_MATH_PROBLEMS: MentalMathProblem[] = [
 ];
 
 
-export const WORD_SEARCH_PUZZLE = {
-  grid: [
-    ['W', 'A', 'T', 'E', 'R', 'S', 'B'],
-    ['B', 'O', 'O', 'K', 'A', 'U', 'R'],
-    ['P', 'E', 'N', 'C', 'I', 'L', 'E'],
-    ['A', 'P', 'P', 'L', 'E', 'N', 'A'],
-    ['D', 'O', 'G', 'C', 'A', 'T', 'D'],
-    ['H', 'O', 'U', 'S', 'E', 'M', 'O'],
-    ['S', 'U', 'N', 'S', 'K', 'Y', 'L']
-  ],
-  words: [
-    { word: 'WATER', fr: 'Eau', row: 0, col: 0, dir: 'H' },
-    { word: 'BOOK', fr: 'Livre', row: 1, col: 0, dir: 'H' },
-    { word: 'PENCIL', fr: 'Crayon', row: 2, col: 0, dir: 'H' },
-    { word: 'APPLE', fr: 'Pomme', row: 3, col: 0, dir: 'H' },
-    { word: 'HOUSE', fr: 'Maison', row: 5, col: 0, dir: 'H' },
-    { word: 'CAT', fr: 'Chat', row: 4, col: 3, dir: 'H' }
-  ]
-};
+export interface WordSearchWordEntry {
+  word: string;
+  fr: string;
+  row: number;
+  col: number;
+  dir: 'H' | 'V';
+}
+
+export interface WordSearchPuzzleData {
+  id: string;
+  theme: string;
+  grid: string[][];
+  words: WordSearchWordEntry[];
+}
+
+export const WORD_SEARCH_PUZZLES: WordSearchPuzzleData[] = [
+  {
+    id: 'everyday',
+    theme: 'Objets & Nature',
+    grid: [
+      ['W', 'A', 'T', 'E', 'R', 'S', 'B'],
+      ['B', 'O', 'O', 'K', 'A', 'U', 'R'],
+      ['P', 'E', 'N', 'C', 'I', 'L', 'E'],
+      ['A', 'P', 'P', 'L', 'E', 'N', 'A'],
+      ['D', 'O', 'G', 'C', 'A', 'T', 'D'],
+      ['H', 'O', 'U', 'S', 'E', 'M', 'O'],
+      ['S', 'U', 'N', 'S', 'K', 'Y', 'L']
+    ],
+    words: [
+      { word: 'WATER', fr: 'Eau', row: 0, col: 0, dir: 'H' },
+      { word: 'BOOK', fr: 'Livre', row: 1, col: 0, dir: 'H' },
+      { word: 'PENCIL', fr: 'Crayon', row: 2, col: 0, dir: 'H' },
+      { word: 'APPLE', fr: 'Pomme', row: 3, col: 0, dir: 'H' },
+      { word: 'HOUSE', fr: 'Maison', row: 5, col: 0, dir: 'H' },
+      { word: 'CAT', fr: 'Chat', row: 4, col: 3, dir: 'H' }
+    ]
+  },
+  {
+    id: 'cosmos',
+    theme: 'Espace & Voyage',
+    grid: [
+      ['S', 'T', 'A', 'R', 'M', 'O', 'T'],
+      ['P', 'L', 'A', 'N', 'E', 'T', 'R'],
+      ['L', 'M', 'O', 'O', 'N', 'K', 'A'],
+      ['I', 'R', 'O', 'C', 'K', 'E', 'T'],
+      ['G', 'S', 'H', 'I', 'P', 'Y', 'I'],
+      ['H', 'C', 'L', 'O', 'U', 'D', 'N'],
+      ['T', 'W', 'I', 'N', 'G', 'S', 'Z']
+    ],
+    words: [
+      { word: 'STAR', fr: 'Étoile', row: 0, col: 0, dir: 'H' },
+      { word: 'PLANET', fr: 'Planète', row: 1, col: 0, dir: 'H' },
+      { word: 'MOON', fr: 'Lune', row: 2, col: 1, dir: 'H' },
+      { word: 'ROCKET', fr: 'Fusée', row: 3, col: 1, dir: 'H' },
+      { word: 'SHIP', fr: 'Navire', row: 4, col: 1, dir: 'H' },
+      { word: 'CLOUD', fr: 'Nuage', row: 5, col: 1, dir: 'H' }
+    ]
+  },
+  {
+    id: 'oxford',
+    theme: 'Actions & Esprit',
+    grid: [
+      ['T', 'H', 'I', 'N', 'K', 'Q', 'S'],
+      ['S', 'P', 'E', 'A', 'K', 'U', 'M'],
+      ['L', 'E', 'A', 'R', 'N', 'I', 'I'],
+      ['W', 'R', 'I', 'T', 'E', 'C', 'L'],
+      ['F', 'O', 'C', 'U', 'S', 'K', 'E'],
+      ['B', 'R', 'A', 'V', 'E', 'P', 'X'],
+      ['D', 'R', 'E', 'A', 'M', 'S', 'Y']
+    ],
+    words: [
+      { word: 'THINK', fr: 'Penser', row: 0, col: 0, dir: 'H' },
+      { word: 'SPEAK', fr: 'Parler', row: 1, col: 0, dir: 'H' },
+      { word: 'LEARN', fr: 'Apprendre', row: 2, col: 0, dir: 'H' },
+      { word: 'WRITE', fr: 'Écrire', row: 3, col: 0, dir: 'H' },
+      { word: 'FOCUS', fr: 'Se concentrer', row: 4, col: 0, dir: 'H' },
+      { word: 'BRAVE', fr: 'Courageux', row: 5, col: 0, dir: 'H' }
+    ]
+  }
+];
+
+export const WORD_SEARCH_PUZZLE = WORD_SEARCH_PUZZLES[0];
 
 // =====================================================================
 // VERB MASTER (Mini-Jeu n°4) — 3 Niveaux • 12 Mots par Question
@@ -2695,22 +2759,50 @@ export const SENTENCE_BUILDER_ITEMS = [
   {
     french: 'Elle écoute de la musique tous les jours.',
     targetTokens: ['She', 'listens', 'to', 'music', 'every', 'day.'],
-    distractors: ['hear', 'he', 'daily']
+    distractors: ['hear', 'he', 'daily'],
+    grammarTip: 'À la 3ᵉ personne du singulier au présent simple, le verbe prend -s (« listens ») + préposition « to ».'
   },
   {
     french: 'J\'aime lire des livres intéressants.',
     targetTokens: ['I', 'like', 'reading', 'interesting', 'books.'],
-    distractors: ['book', 'readed', 'am']
+    distractors: ['book', 'readed', 'am'],
+    grammarTip: 'Après « like », on utilise souvent le gérondif (-ing) et l’adjectif se place avant le nom.'
   },
   {
     french: 'Ils habitent dans une grande maison à Londres.',
     targetTokens: ['They', 'live', 'in', 'a', 'big', 'house', 'in', 'London.'],
-    distractors: ['lives', 'home', 'on']
+    distractors: ['lives', 'home', 'on'],
+    grammarTip: 'On utilise « in » devant une ville (« in London ») et « big » avant « house ».'
   },
   {
     french: 'Nous prenons le train pour aller à l\'école.',
     targetTokens: ['We', 'take', 'the', 'train', 'to', 'go', 'to', 'school.'],
-    distractors: ['takes', 'by', 'going']
+    distractors: ['takes', 'by', 'going'],
+    grammarTip: '« to + verbe » exprime le but (« pour aller ») : « to go to school ».'
+  },
+  {
+    french: 'Le café chaud est prêt sur la table.',
+    targetTokens: ['The', 'hot', 'coffee', 'is', 'ready', 'on', 'the', 'table.'],
+    distractors: ['in', 'are', 'warmly'],
+    grammarTip: 'On utilise « on » pour une surface (« on the table ») et l’adjectif précède le nom.'
+  },
+  {
+    french: 'Pouvez-vous m\'aider à trouver la gare ?',
+    targetTokens: ['Can', 'you', 'help', 'me', 'find', 'the', 'station?'],
+    distractors: ['helping', 'to', 'my'],
+    grammarTip: 'Après « help me », l’infinitif sans « to » (« find ») est naturel et fluide.'
+  },
+  {
+    french: 'Demain matin, il voyagera vers Paris.',
+    targetTokens: ['Tomorrow', 'morning,', 'he', 'will', 'travel', 'to', 'Paris.'],
+    distractors: ['going', 'at', 'travels'],
+    grammarTip: 'Le futur simple se construit avec « will + base verbale » (« will travel »).'
+  },
+  {
+    french: 'Mon frère parle trois langues couramment.',
+    targetTokens: ['My', 'brother', 'speaks', 'three', 'languages', 'fluently.'],
+    distractors: ['speak', 'talks', 'fluent'],
+    grammarTip: 'L’adverbe « fluently » qualifie le verbe « speaks » en fin de proposition.'
   }
 ];
 
@@ -2750,6 +2842,24 @@ export const AUDIO_BLITZ_ITEMS = [
       'She enjoys playing football with brothers.'
     ],
     correctIndex: 0
+  },
+  {
+    audioText: 'Could you repeat that slowly, please?',
+    options: [
+      'Could you read this story quickly?',
+      'Could you repeat that slowly, please?',
+      'Would you repair that car today?'
+    ],
+    correctIndex: 1
+  },
+  {
+    audioText: 'They arrived at the airport thirty minutes early.',
+    options: [
+      'They arrived at the hotel thirteen minutes late.',
+      'They left the airport thirty minutes ago.',
+      'They arrived at the airport thirty minutes early.'
+    ],
+    correctIndex: 2
   }
 ];
 
@@ -2781,6 +2891,34 @@ export const ANTONYM_SYNONYM_ITEMS = [
     options: ['Safe', 'Risky', 'Harmful', 'Wild'],
     correct: 'Safe',
     explanation: 'L\'opposé de Dangereux (Dangerous) est Sûr / En sécurité (Safe).'
+  },
+  {
+    type: 'SYNONYME',
+    target: 'Wealthy',
+    options: ['Rich', 'Poor', 'Empty', 'Hungry'],
+    correct: 'Rich',
+    explanation: '"Wealthy" et "Rich" signifient tous deux fortuné / riche.'
+  },
+  {
+    type: 'ANTONYME',
+    target: 'Generous',
+    options: ['Selfish', 'Kind', 'Helpful', 'Warm'],
+    correct: 'Selfish',
+    explanation: 'L\'opposé de Généreux (Generous) est Égoïste (Selfish).'
+  },
+  {
+    type: 'SYNONYME',
+    target: 'Rapid',
+    options: ['Swift', 'Heavy', 'Quiet', 'Calm'],
+    correct: 'Swift',
+    explanation: '"Rapid" et "Swift" expriment tous deux la grande vitesse / promptitude.'
+  },
+  {
+    type: 'ANTONYME',
+    target: 'Scarce',
+    options: ['Abundant', 'Rare', 'Limited', 'Tiny'],
+    correct: 'Abundant',
+    explanation: 'L\'antonyme de Rare / Insuffisant (Scarce) est Abondant (Abundant).'
   }
 ];
 
@@ -2804,6 +2942,26 @@ export const ODD_ONE_OUT_ITEMS = [
     words: ['Doctor', 'Nurse', 'Guitar', 'Teacher'],
     odd: 'Guitar',
     reason: '"Guitar" est un instrument de musique, alors que les trois autres sont des métiers.'
+  },
+  {
+    words: ['Subway', 'Bicycle', 'Hammer', 'Airplane'],
+    odd: 'Hammer',
+    reason: '"Hammer" est un outil de bricolage (marteau), les trois autres sont des moyens de transport.'
+  },
+  {
+    words: ['Whisper', 'Shout', 'Murmur', 'Telescope'],
+    odd: 'Telescope',
+    reason: '"Telescope" est un nom d\'objet optique, alors que les trois autres sont des verbes liés à la voix.'
+  },
+  {
+    words: ['Atlantic', 'Sahara', 'Pacific', 'Indian'],
+    odd: 'Sahara',
+    reason: '"Sahara" est un désert, tandis que les trois autres sont des océans.'
+  },
+  {
+    words: ['Square', 'Circle', 'Triangle', 'Emerald'],
+    odd: 'Emerald',
+    reason: '"Emerald" est une pierre précieuse (émeraude), les trois autres sont des formes géométriques.'
   }
 ];
 
@@ -2831,6 +2989,30 @@ export const FILL_THE_BLANK_ITEMS = [
     options: ['in', 'about', 'at', 'for'],
     correct: 'in',
     rule: 'L\'adjectif "interested" est toujours suivi de la préposition "IN" (interested in something).'
+  },
+  {
+    sentence: 'He has lived in Toronto ___ five years.',
+    options: ['for', 'since', 'during', 'from'],
+    correct: 'for',
+    rule: 'Devant une durée chiffrée ("five years"), on emploie "FOR" (et "SINCE" devant un point de départ).'
+  },
+  {
+    sentence: 'We decided to go out ___ the heavy rain.',
+    options: ['despite', 'although', 'unless', 'because'],
+    correct: 'despite',
+    rule: '"Despite" est suivi d\'un groupe nominal ("the heavy rain"), alors que "although" précède une proposition complète.'
+  },
+  {
+    sentence: 'She is very good ___ solving complex riddles.',
+    options: ['at', 'in', 'on', 'with'],
+    correct: 'at',
+    rule: 'La structure idiomatique pour exprimer un talent est "good AT + -ing / nom".'
+  },
+  {
+    sentence: 'If I ___ more time, I would learn Japanese.',
+    options: ['had', 'have', 'would have', 'has'],
+    correct: 'had',
+    rule: 'Au conditionnel présent (2ᵉ conditionnel), la clause en "if" prend le prétérit ("If I had...").'
   }
 ];
 
@@ -2854,6 +3036,26 @@ export const TRUE_OR_FALSE_ITEMS = [
     statement: 'À Londres, le métro s\'appelle couramment "The Subway".',
     isTrue: false,
     explanation: 'FAUX ! En anglais britannique, le métro s\'appelle "The Tube" ou "The Underground". "Subway" est le terme américain (utilisé à New York).'
+  },
+  {
+    statement: 'Le mot anglais "Library" désigne une librairie où l\'on achète des livres.',
+    isTrue: false,
+    explanation: 'FAUX ! "Library" signifie "bibliothèque" (prêt gratuit). Une librairie où l\'on achète des livres s\'appelle un "Bookshop" ou "Bookstore".'
+  },
+  {
+    statement: 'On écrit toujours "Information" sans "s" final, même pour plusieurs renseignements.',
+    isTrue: true,
+    explanation: 'VRAI ! "Information" et "Advice" sont des noms indénombrables en anglais : on dit "some information" ou "a piece of information".'
+  },
+  {
+    statement: 'Le prétérit de "Teach" (enseigner) est "Teached".',
+    isTrue: false,
+    explanation: 'FAUX ! "Teach" est irrégulier : son prétérit et participe passé sont "Taught".'
+  },
+  {
+    statement: 'En anglais, le mot "Eventually" signifie "Finalement / À la longue", pas "Éventuellement".',
+    isTrue: true,
+    explanation: 'VRAI ! Pour dire "éventuellement", on préfère "Possibly" ou "Perhaps".'
   }
 ];
 
@@ -2916,19 +3118,36 @@ export const RIDDLE_ITEMS = [
     riddle: 'I have a face and two hands, but no arms, legs or eyes. What am I?',
     options: ['A clock', 'A mirror', 'A doll', 'A book'],
     correct: 'A clock',
+    clueFr: '« Face » = cadran et « two hands » = deux aiguilles.',
     explanation: 'Une horloge (A clock) possède un cadran (face) et deux aiguilles (hands) !'
   },
   {
     riddle: 'What gets wetter the more it dries?',
     options: ['A towel', 'A sponge', 'The rain', 'A cloud'],
     correct: 'A towel',
+    clueFr: '« Wetter » = plus mouillée, « dries » = sèche.',
     explanation: 'Une serviette (A towel) devient de plus en plus humide au fur et à mesure qu\'elle sèche quelqu\'un.'
   },
   {
     riddle: 'I have keys but no locks. I have space but no rooms. You can enter, but you cannot go outside. What am I?',
     options: ['A computer keyboard', 'A piano', 'A map', 'A secret chest'],
     correct: 'A computer keyboard',
+    clueFr: '« Keys » = touches, « space » = barre espace, « enter » = touche Entrée.',
     explanation: 'Un clavier d\'ordinateur possède des touches (keys), une barre d\'espace (space) et une touche Entrée (Enter) !'
+  },
+  {
+    riddle: 'I speak without a mouth and hear without ears. I have nobody, but I come alive with wind. What am I?',
+    options: ['An echo', 'A whisper', 'A shadow', 'A radio'],
+    correct: 'An echo',
+    clueFr: '« Wind » = le souffle/le vent, « speak without a mouth » = répéter les sons.',
+    explanation: 'Un écho (An echo) renvoie la voix dans les montagnes sans posséder ni bouche ni oreilles.'
+  },
+  {
+    riddle: 'The more of me there is, the less you see. What am I?',
+    options: ['Darkness', 'Light', 'Glass', 'Snow'],
+    correct: 'Darkness',
+    clueFr: '« The less you see » = moins vous voyez clair.',
+    explanation: 'L\'obscurité (Darkness) : plus elle est dense, moins on distingue ce qui nous entoure.'
   }
 ];
 
@@ -2947,9 +3166,21 @@ export const TONE_DETECTOR_ITEMS = [
   },
   {
     quote: '"Hey buddy! Long time no see! Grab a slice of pizza and chill with us!"',
-    options: ['Familier & Amical', 'Soutenu & Protocolaire', 'Menacant', 'Déprimé'],
+    options: ['Familier & Amical', 'Soutenu & Protocolaire', 'Menaçant', 'Déprimé'],
     correct: 'Familier & Amical',
     analysis: 'Mots d\'argot et d\'amitié : "buddy", "grab a slice", "chill" dénotent un moment détendu entre amis.'
+  },
+  {
+    quote: '"I cannot believe you forgot the meeting for the third time this week! This is unacceptable."',
+    options: ['Frustré & Sévère', 'Enthousiaste', 'Timide', 'Poétique'],
+    correct: 'Frustré & Sévère',
+    analysis: '"I cannot believe..." et "This is unacceptable" traduisent une colère maîtrisée mais ferme.'
+  },
+  {
+    quote: '"Congratulations! We are thrilled to offer you the lead position in our London studio!"',
+    options: ['Enthousiaste & Chaleureux', 'Indifférent', 'Mélancolique', 'Sarcastique'],
+    correct: 'Enthousiaste & Chaleureux',
+    analysis: 'L\'adjectif fort "thrilled" (ravi) et le point d\'exclamation expriment une joie professionnelle sincère.'
   }
 ];
 
@@ -2977,6 +3208,30 @@ export const UK_VS_US_ITEMS = [
     options: ['Fall 🇺🇸', 'Winter 🇺🇸', 'Spring 🇺🇸'],
     correct: 'Fall 🇺🇸',
     explanation: 'La saison de l\'automne est appelée "Autumn" au Royaume-Uni et couramment "Fall" aux États-Unis.'
+  },
+  {
+    uk: 'Lift 🇬🇧',
+    options: ['Elevator 🇺🇸', 'Stairs 🇺🇸', 'Bridge 🇺🇸'],
+    correct: 'Elevator 🇺🇸',
+    explanation: 'Pour monter aux étages, on prend le "lift" à Londres et l\'"elevator" à New York.'
+  },
+  {
+    uk: 'Lorry 🇬🇧',
+    options: ['Truck 🇺🇸', 'Van 🇺🇸', 'Taxi 🇺🇸'],
+    correct: 'Truck 🇺🇸',
+    explanation: 'Un camion poids lourd est appelé "a lorry" au Royaume-Uni et "a truck" aux États-Unis.'
+  },
+  {
+    uk: 'Pavement 🇬🇧',
+    options: ['Sidewalk 🇺🇸', 'Highway 🇺🇸', 'Alley 🇺🇸'],
+    correct: 'Sidewalk 🇺🇸',
+    explanation: 'Le trottoir piéton s\'appelle "pavement" en anglais britannique et "sidewalk" en américain.'
+  },
+  {
+    uk: 'Holiday 🇬🇧',
+    options: ['Vacation 🇺🇸', 'Weekend 🇺🇸', 'Journey 🇺🇸'],
+    correct: 'Vacation 🇺🇸',
+    explanation: 'Partir en vacances se dit "go on holiday" au Royaume-Uni et "go on vacation" aux USA.'
   }
 ];
 
@@ -3008,6 +3263,20 @@ export const IDIOM_HUNTER_ITEMS = [
     correct: 'Bonne chance ! (Merde !)',
     literal: 'Casse-toi une jambe !',
     example: '"You\'re going on stage now? Break a leg!"'
+  },
+  {
+    idiom: 'Under the weather',
+    options: ['Ne pas se sentir bien / un peu patraque', 'Regarder la météo à la télé', 'Sortir sans parapluie'],
+    correct: 'Ne pas se sentir bien / un peu patraque',
+    literal: 'Sous la météo',
+    example: '"I\'m feeling a bit under the weather today, so I\'ll stay home."'
+  },
+  {
+    idiom: 'Hit the nail on the head',
+    options: ['Viser juste / Mettre le doigt exactement dessus', 'Se blesser en bricolant', 'Prendre une décision trop hâtive'],
+    correct: 'Viser juste / Mettre le doigt exactement dessus',
+    literal: 'Frapper le clou sur la tête',
+    example: '"You hit the nail on the head with your analysis!"'
   }
 ];
 
@@ -3031,6 +3300,26 @@ export const SPELLING_BEE_ITEMS = [
     word: 'TOGETHER',
     clue: 'Les uns avec les autres, en groupe',
     phonetic: '/təˈɡɛðə/'
+  },
+  {
+    word: 'KNOWLEDGE',
+    clue: 'Savoir, connaissance (K muet au début)',
+    phonetic: '/ˈnɒlɪdʒ/'
+  },
+  {
+    word: 'ENVIRONMENT',
+    clue: 'Milieu naturel, environnement (N avant M)',
+    phonetic: '/ɪnˈvaɪrənmənt/'
+  },
+  {
+    word: 'TOMORROW',
+    clue: 'Le jour qui suit aujourd\'hui (1 M, 2 R)',
+    phonetic: '/təˈmɒrəʊ/'
+  },
+  {
+    word: 'ACCOMPLISH',
+    clue: 'Accomplir, mener à bien (double C)',
+    phonetic: '/əˈkʌmplɪʃ/'
   }
 ];
 
@@ -3038,20 +3327,23 @@ export const BOSS_BATTLE_ROUNDS = [
   {
     type: 'vocabulaire',
     prompt: 'Quelle est la traduction exacte du mot "STRENGTH" ?',
+    speakHint: 'Strength',
     options: ['La force', 'La vitesse', 'La peur', 'La joie'],
     correct: 'La force',
-    damage: 25
+    damage: 20
   },
   {
     type: 'verbe',
     prompt: 'Quel est le prétérit du verbe irrégulier "BUY" (acheter) ?',
+    speakHint: 'Buy, bought',
     options: ['Bought', 'Buyed', 'Brought', 'Bound'],
     correct: 'Bought',
-    damage: 25
+    damage: 20
   },
   {
     type: 'syntaxe',
     prompt: 'Comment dit-on "Il a toujours faim à midi" en respectant la place des adverbes de fréquence ?',
+    speakHint: 'He is always hungry at noon.',
     options: [
       'He is always hungry at noon.',
       'He always is hungry at noon.',
@@ -3059,11 +3351,12 @@ export const BOSS_BATTLE_ROUNDS = [
       'Always he is hungry at noon.'
     ],
     correct: 'He is always hungry at noon.',
-    damage: 25
+    damage: 20
   },
   {
     type: 'audio_idiom',
     prompt: 'Que signifie l\'expression "Bite the bullet" ?',
+    speakHint: 'Bite the bullet',
     options: [
       'Serrer les dents et affronter une épreuve',
       'Manger très vite',
@@ -3071,6 +3364,14 @@ export const BOSS_BATTLE_ROUNDS = [
       'Prendre la fuite'
     ],
     correct: 'Serrer les dents et affronter une épreuve',
-    damage: 25
+    damage: 20
+  },
+  {
+    type: 'phonetique',
+    prompt: 'Quel est le mot anglais qui signifie "Bibliothèque" (et non librairie) ?',
+    speakHint: 'Library',
+    options: ['Library', 'Bookshop', 'Bakery', 'Stationery'],
+    correct: 'Library',
+    damage: 20
   }
 ];

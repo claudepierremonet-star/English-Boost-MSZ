@@ -339,9 +339,12 @@ export function stepCefrLevel(level: CEFRLevel, delta: -1 | 0 | 1): CEFRLevel {
   return CEFR_ORDER[next];
 }
 
+const COMPLETED_LESSON_IDS_KEY = 'eb_msz_completed_lessons_v1';
+const COMPLETED_LESSON_DATES_KEY = 'eb_msz_completed_lessons_dates_v1';
+
 export function getLocalCompletedLessonIds(): string[] {
   try {
-    const raw = localStorage.getItem('eb_msz_completed_lessons_v1');
+    const raw = localStorage.getItem(COMPLETED_LESSON_IDS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) return parsed;
@@ -352,12 +355,39 @@ export function getLocalCompletedLessonIds(): string[] {
   return [];
 }
 
+export function getLocalCompletedLessonDates(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(COMPLETED_LESSON_DATES_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, string>;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
 export function markLessonCompletedLocally(lessonId: string): string[] {
   const current = getLocalCompletedLessonIds();
-  if (current.includes(lessonId)) return current;
-  const next = [...current, lessonId].slice(-250);
+  const next = current.includes(lessonId) ? current : [...current, lessonId].slice(-250);
   try {
-    localStorage.setItem('eb_msz_completed_lessons_v1', JSON.stringify(next));
+    if (!current.includes(lessonId)) {
+      localStorage.setItem(COMPLETED_LESSON_IDS_KEY, JSON.stringify(next));
+    }
+    const existingDates = getLocalCompletedLessonDates();
+    if (!existingDates[lessonId]) {
+      const updatedDates = {
+        ...existingDates,
+        [lessonId]: new Date().toISOString()
+      };
+      localStorage.setItem(COMPLETED_LESSON_DATES_KEY, JSON.stringify(updatedDates));
+    }
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('eb_lessons_completed_updated', { detail: { lessonId } }));
+    }
   } catch {
     // ignore
   }

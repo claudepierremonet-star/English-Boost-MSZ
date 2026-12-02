@@ -7,6 +7,13 @@ import {
   LuxuryCompassDial3D,
   LuxuryCornerBrackets
 } from './CityMapLuxury3DKit';
+import { GameTrophyScene3D } from './GameTrophyScene3D';
+import {
+  buildGamesEcosystemSkillSummary,
+  formatDurationCompact,
+  resolveGame20SkillsProfile,
+  type GamePerformanceRecord
+} from '../utils/games20SkillsEngine';
 
 interface GamesDistrict {
   id: 'all' | 'q1' | 'q2' | 'q3' | 'q4';
@@ -147,6 +154,8 @@ interface GamesCityMapViewProps {
   games: MiniGameMeta[];
   progression: ArcadeProgressionState;
   playerLevel: number;
+  enabledSkillIds?: Set<string>;
+  perfByGameId?: Record<string, GamePerformanceRecord>;
   isGameUnlocked: (game: MiniGameMeta) => boolean;
   onSelectGame: (game: MiniGameMeta) => void;
   onShowHowToPlay: (game: MiniGameMeta) => void;
@@ -157,6 +166,8 @@ export const GamesCityMapView: React.FC<GamesCityMapViewProps> = ({
   games,
   progression,
   playerLevel,
+  enabledSkillIds,
+  perfByGameId,
   isGameUnlocked,
   onSelectGame,
   onShowHowToPlay,
@@ -270,6 +281,23 @@ export const GamesCityMapView: React.FC<GamesCityMapViewProps> = ({
     ? getDistrictForGameNumber(inspectedGame.number)
     : GAMES_DISTRICTS[0];
 
+  const inspectedProfile = useMemo(
+    () =>
+      inspectedGame
+        ? resolveGame20SkillsProfile(inspectedGame, enabledSkillIds)
+        : null,
+    [inspectedGame, enabledSkillIds]
+  );
+
+  const ecosystemSummary = useMemo(
+    () => buildGamesEcosystemSkillSummary(games, progression),
+    [games, progression]
+  );
+
+  const activeSkillsCount = enabledSkillIds
+    ? enabledSkillIds.size
+    : ecosystemSummary.enabledMasterSkills;
+
   return (
     <div className="space-y-4">
       {/* DISTRICT SELECTOR & QUICK FOCUS BAR */}
@@ -382,7 +410,7 @@ export const GamesCityMapView: React.FC<GamesCityMapViewProps> = ({
       </div>
 
       {/* STATION D'EMBARQUEMENT (ACTIVE INSPECTED GAME PANEL) */}
-      {inspectedGame && (
+      {inspectedGame && inspectedProfile && (
         <AnimatePresence mode="wait">
           <motion.section
             key={inspectedGame.id}
@@ -391,19 +419,23 @@ export const GamesCityMapView: React.FC<GamesCityMapViewProps> = ({
             exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
             transition={{ duration: 0.2 }}
             aria-label="Monument ludique sélectionné"
-            className="relative p-4 sm:p-6 rounded-3xl bg-gradient-to-br from-[#151b2b] via-[#12192b] to-[#080d1a] border border-[#f2ca50]/45 shadow-[0_20px_48px_-14px_rgba(0,0,0,0.75)] flex flex-col md:flex-row items-start md:items-center justify-between gap-4 overflow-hidden"
+            className="relative p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-[#151b2b] via-[#11192c] to-[#080d1a] border border-[#f2ca50]/45 shadow-[0_20px_48px_-14px_rgba(0,0,0,0.75)] flex flex-col md:flex-row items-start md:items-center justify-between gap-4 overflow-hidden"
           >
-            <LuxuryCornerBrackets accentHex={inspectedDistrict.accentHex} />
-            <div className="flex items-start gap-3.5 min-w-0">
-              <div
-                className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center shrink-0 border shadow-md ${
-                  inspectedUnlocked
-                    ? 'bg-[#0c1322] border-[#f2ca50]/60 text-[#f2ca50]'
-                    : 'bg-stone-900 border-stone-700 text-stone-400'
-                }`}
-              >
-                <span className="material-symbols-outlined text-2xl sm:text-3xl">
-                  {inspectedUnlocked ? inspectedGame.icon : 'lock'}
+            <LuxuryCornerBrackets accentHex={inspectedProfile.primaryAccentHex} />
+            <div className="flex items-start gap-3.5 sm:gap-4 min-w-0">
+              <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-[#070b15] border border-[#f2ca50]/40 shrink-0 overflow-hidden shadow-lg">
+                <GameTrophyScene3D
+                  archetype={inspectedProfile.archetype3D}
+                  accentHex={inspectedProfile.primaryAccentHex}
+                  secondaryHex={inspectedProfile.secondaryAccentHex}
+                  intensity="stage"
+                  isLocked={!inspectedUnlocked}
+                  isCompleted={inspectedCompleted}
+                  className="w-full h-full"
+                  label={`Sculpture 3D de ${inspectedGame.title}`}
+                />
+                <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-[#0c1322]/90 border border-white/10 text-[9px] font-mono font-bold text-[#f2ca50] leading-none">
+                  3D
                 </span>
               </div>
 
@@ -426,6 +458,14 @@ export const GamesCityMapView: React.FC<GamesCityMapViewProps> = ({
                       <span className="text-emerald-400 font-bold">Validé</span>
                     </>
                   )}
+                  {inspectedGame && perfByGameId?.[inspectedGame.id]?.wins ? (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-sky-300 font-semibold">
+                        Record {formatDurationCompact(perfByGameId[inspectedGame.id].bestTimeMs)} ({perfByGameId[inspectedGame.id].bestAccuracyPct}%)
+                      </span>
+                    </>
+                  ) : null}
                 </div>
 
                 <h3 className="font-serif font-bold text-lg sm:text-xl text-[#dce2f8] leading-snug">
@@ -437,6 +477,14 @@ export const GamesCityMapView: React.FC<GamesCityMapViewProps> = ({
 
                 <p className="text-xs text-[#d0c5af]/90 leading-relaxed line-clamp-2">
                   {inspectedGame.howToPlay.goal}
+                </p>
+
+                <p className="text-[11px] font-mono text-[#a3b3d6] mt-0.5 truncate">
+                  <span className="text-[#f2ca50] font-semibold">Optimisé :</span>{' '}
+                  {inspectedProfile.uxBoostHeadlineFr}{' '}
+                  <span className="text-[#7f8ca8]">
+                    ({inspectedProfile.primarySkills.map((s) => s.shortLabel).join(' · ')})
+                  </span>
                 </p>
               </div>
             </div>
@@ -477,43 +525,110 @@ export const GamesCityMapView: React.FC<GamesCityMapViewProps> = ({
 
       {/* CARTOGRAPHIC CITY MAP CANVAS FOR ALL GAMES */}
       <section className="rounded-3xl bg-[#0c1322] border border-[#232a3a] shadow-2xl overflow-hidden">
-        {/* Map Cartographic Sub-Header */}
-        <header className="px-4 py-3.5 sm:px-6 bg-[#151b2b]/95 border-b border-[#232a3a] flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+        {/* Map Cartographic Sub-Header — Focused Observatory Header */}
+        <header
+          className="relative px-4 py-4 sm:px-6 sm:py-5 border-b border-[#f2ca50]/25 bg-gradient-to-r from-[#0d1424] via-[#151e34] to-[#0c1322] flex flex-col lg:flex-row lg:items-center justify-between gap-4 overflow-hidden"
+          style={{
+            boxShadow: `inset 0 1px 0 ${activeDistrictMeta.accentHex}38`
+          }}
+        >
+          {/* Subtle Architectural Specular Rim & Blueprint Horizon */}
+          <div
+            className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px]"
+            style={{
+              background: `linear-gradient(90deg, transparent 0%, ${activeDistrictMeta.accentHex} 50%, transparent 100%)`
+            }}
+            aria-hidden="true"
+          />
+
+          <div className="flex items-center gap-3.5 sm:gap-4 min-w-0 relative z-10">
+            {/* Live Interactive 3D WebGL Crest */}
             <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center border shrink-0"
-              style={{
-                backgroundColor: `${activeDistrictMeta.accentHex}18`,
-                borderColor: `${activeDistrictMeta.accentHex}55`,
-                color: activeDistrictMeta.accentHex
-              }}
+              className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-[#070b15] border shrink-0 overflow-hidden shadow-[0_10px_28px_rgba(0,0,0,0.65)]"
+              style={{ borderColor: `${activeDistrictMeta.accentHex}66` }}
             >
-              <span className="material-symbols-outlined text-xl">{activeDistrictMeta.icon}</span>
+              {inspectedProfile ? (
+                <GameTrophyScene3D
+                  archetype={inspectedProfile.archetype3D}
+                  accentHex={activeDistrictMeta.accentHex}
+                  secondaryHex={inspectedProfile.secondaryAccentHex}
+                  intensity="compact"
+                  isLocked={!inspectedUnlocked}
+                  isCompleted={inspectedCompleted}
+                  className="w-full h-full"
+                  label="Observatoire 3D du parcours"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-[#f2ca50]">
+                  <span className="material-symbols-outlined text-2xl">
+                    {activeDistrictMeta.icon}
+                  </span>
+                </div>
+              )}
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 text-[11px] font-mono text-[#d4c78f]">
-                <span>
+
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums text-[#d4c78f] flex-wrap">
+                <span
+                  className="font-bold tracking-wider uppercase"
+                  style={{ color: activeDistrictMeta.accentHex }}
+                >
                   {selectedDistrictId === 'all'
                     ? 'PARCOURS COMPLET D’ARCADE'
                     : `QUARTIER ${activeDistrictMeta.roman}`}
                 </span>
-                <span aria-hidden="true">·</span>
-                <span className="tabular-nums">
+                <span aria-hidden="true" className="text-[#64748b]">·</span>
+                <span className="text-[#dce2f8] font-semibold">
                   {visibleGames.filter((g) => isGameUnlocked(g)).length}/{visibleGames.length} accessibles
                 </span>
+                <span aria-hidden="true" className="text-[#64748b]">·</span>
+                <span className="text-emerald-300 font-semibold">
+                  {activeSkillsCount}/20 Skills 3D actives
+                </span>
               </div>
-              <h4 className="font-serif font-bold text-sm sm:text-base text-[#dce2f8] truncate">
+
+              <h4 className="font-serif font-black text-base sm:text-xl text-[#f3f6ff] tracking-tight truncate mt-0.5">
                 {selectedDistrictId === 'all'
                   ? 'Grand Boulevard des 21 Jeux Anglais'
                   : activeDistrictMeta.title}
               </h4>
+
+              {inspectedGame && inspectedProfile && (
+                <p className="text-[11px] font-mono text-[#9db0d5] truncate mt-0.5">
+                  <span className="text-[#f2ca50]">Focus #{String(inspectedGame.number).padStart(2, '0')} :</span>{' '}
+                  {inspectedProfile.primarySkills.map((s) => s.shortLabel).join(' · ')}
+                </p>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            <span className="hidden sm:inline text-[11px] font-mono text-[#99907c]">
-              Cliquer pour inspecter · 2e clic pour jouer
-            </span>
+          <div className="flex items-center justify-between lg:justify-end gap-3.5 shrink-0 relative z-10 border-t lg:border-t-0 border-white/5 pt-2.5 lg:pt-0">
+            <div className="flex flex-col lg:items-end text-left lg:text-right">
+              <div className="flex items-center gap-2 text-xs font-mono tabular-nums">
+                <span className="text-[#f2ca50] font-bold">
+                  {ecosystemSummary.completedGames}/{games.length} maîtrisés
+                </span>
+                <span aria-hidden="true" className="text-[#64748b]">·</span>
+                <span className="text-[#dce2f8] font-semibold">
+                  {ecosystemSummary.completionRatePct}%
+                </span>
+              </div>
+              <span className="text-[11px] font-mono text-[#94a3b8]">
+                Clic monument : inspecter · 2e clic : lancer en 3D
+              </span>
+            </div>
+
+            {inspectedGame && inspectedUnlocked && (
+              <button
+                type="button"
+                onClick={() => onSelectGame(inspectedGame)}
+                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#d4af37] to-[#f2ca50] hover:from-[#f2ca50] hover:to-[#ffe088] text-[#2b1f00] font-bold text-xs uppercase tracking-wider shadow-md flex items-center gap-1 cursor-pointer active:scale-95 transition-all whitespace-nowrap"
+              >
+                <span className="material-symbols-outlined text-sm">play_arrow</span>
+                <span>Jouer #{String(inspectedGame.number).padStart(2, '0')}</span>
+              </button>
+            )}
+
             <LuxuryCompassDial3D accentHex={activeDistrictMeta.accentHex} />
           </div>
         </header>
@@ -544,13 +659,15 @@ export const GamesCityMapView: React.FC<GamesCityMapViewProps> = ({
             const isFrontier = frontierGame?.id === game.id;
             const isSelected = inspectedGame?.id === game.id;
             const dist = getDistrictForGameNumber(game.number);
+            const gameProfile = resolveGame20SkillsProfile(game, enabledSkillIds);
+            const nodeAccent = isCompleted ? '#34d399' : gameProfile.primaryAccentHex || dist.accentHex;
 
             const plinthShadow = isSelected
-              ? '0 7px 0 #8a6a14, 0 16px 30px rgba(242, 202, 80, 0.42)'
+              ? `0 7px 0 #8a6a14, 0 18px 34px ${nodeAccent}66`
               : isCompleted
               ? '0 6px 0 #0a4232, 0 14px 24px rgba(16, 185, 129, 0.28)'
               : unlocked
-              ? '0 6px 0 #161d30, 0 14px 22px rgba(0, 0, 0, 0.7)'
+              ? `0 6px 0 #161d30, 0 14px 24px ${nodeAccent}28`
               : '0 4px 0 #0c111d, 0 8px 14px rgba(0, 0, 0, 0.55)';
 
             return (
@@ -562,7 +679,7 @@ export const GamesCityMapView: React.FC<GamesCityMapViewProps> = ({
                   transform: is3DView ? 'translateZ(18px)' : undefined,
                   transformStyle: is3DView ? 'preserve-3d' : undefined
                 }}
-                className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center z-10 w-[138px] sm:w-[172px]"
+                className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center z-10 w-[142px] sm:w-[178px]"
               >
                 {/* Monument 3D Medallion Plinth Button */}
                 <motion.button
@@ -571,31 +688,39 @@ export const GamesCityMapView: React.FC<GamesCityMapViewProps> = ({
                   }}
                   type="button"
                   onClick={() => handleNodeInteraction(game)}
-                  whileHover={shouldReduceMotion ? undefined : { y: -5, scale: 1.06 }}
+                  whileHover={shouldReduceMotion ? undefined : { y: -6, scale: 1.08 }}
                   whileTap={shouldReduceMotion ? undefined : { scale: 0.96 }}
-                  style={{ boxShadow: plinthShadow }}
+                  style={{
+                    boxShadow: plinthShadow,
+                    borderColor: isSelected
+                      ? '#f2ca50'
+                      : isCompleted
+                      ? '#34d399'
+                      : unlocked
+                      ? `${nodeAccent}99`
+                      : '#262e42'
+                  }}
                   className={`relative w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center border-2 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#f2ca50] overflow-visible ${
                     isSelected
-                      ? 'bg-gradient-to-br from-[#2b3754] to-[#12192b] border-[#f2ca50] text-[#f2ca50] ring-2 ring-[#f2ca50]/35'
+                      ? 'bg-gradient-to-br from-[#2b3754] to-[#12192b] text-[#f2ca50] ring-2 ring-[#f2ca50]/40'
                       : isCompleted
-                      ? 'bg-gradient-to-br from-[#164a3e] to-[#0a261f] border-emerald-400 text-emerald-300'
+                      ? 'bg-gradient-to-br from-[#164a3e] to-[#0a261f] text-emerald-300'
                       : unlocked
-                      ? 'bg-gradient-to-br from-[#232e48] to-[#101728] border-[#f2ca50]/60 text-[#f2ca50] hover:border-[#f2ca50]'
-                      : 'bg-gradient-to-br from-[#151c2d] to-[#0b101b] border-[#262e42] text-[#7a8296] opacity-90 hover:opacity-100'
+                      ? 'bg-gradient-to-br from-[#232e48] to-[#101728] text-[#f2ca50]'
+                      : 'bg-gradient-to-br from-[#151c2d] to-[#0b101b] text-[#7a8296] opacity-90 hover:opacity-100'
                   }`}
                   title={
                     unlocked
-                      ? `#${game.number} ${game.title} — ${game.subtitle}`
+                      ? `#${game.number} ${game.title} — ${gameProfile.uxBoostHeadlineFr}`
                       : `Verrouillé — Requis : Niv. ${game.requiredLevel} (Actuel : ${playerLevel})`
                   }
                 >
                   {/* Vertical Beacon Beam when Selected or Frontier */}
                   {(isSelected || isFrontier) && unlocked && (
                     <span
-                      className="absolute -top-6 w-8 h-9 pointer-events-none opacity-60"
+                      className="absolute -top-6 w-8 h-9 pointer-events-none opacity-65"
                       style={{
-                        background:
-                          'linear-gradient(to top, rgba(242,202,80,0.4), rgba(242,202,80,0))'
+                        background: `linear-gradient(to top, ${nodeAccent}66, ${nodeAccent}00)`
                       }}
                       aria-hidden="true"
                     />
@@ -606,7 +731,7 @@ export const GamesCityMapView: React.FC<GamesCityMapViewProps> = ({
                     className="absolute inset-0 rounded-2xl pointer-events-none"
                     style={{
                       background:
-                        'linear-gradient(135deg, rgba(255,255,255,0.22) 0%, transparent 52%)'
+                        'linear-gradient(135deg, rgba(255,255,255,0.24) 0%, transparent 52%)'
                     }}
                     aria-hidden="true"
                   />
@@ -652,7 +777,7 @@ export const GamesCityMapView: React.FC<GamesCityMapViewProps> = ({
 
                   <span
                     className="relative z-10 material-symbols-outlined text-2xl sm:text-[28px]"
-                    style={unlocked ? { color: isCompleted ? '#34d399' : dist.accentHex } : undefined}
+                    style={unlocked ? { color: nodeAccent } : undefined}
                   >
                     {unlocked ? game.icon : 'lock'}
                   </span>
@@ -662,7 +787,7 @@ export const GamesCityMapView: React.FC<GamesCityMapViewProps> = ({
                 <div
                   className={`mt-2.5 px-2.5 py-1.5 rounded-xl border text-center w-full backdrop-blur-md shadow-[0_8px_18px_rgba(0,0,0,0.75)] transition-colors ${
                     isSelected
-                      ? 'bg-[#080d19]/95 border-[#f2ca50]/75'
+                      ? 'bg-[#080d19]/95 border-[#f2ca50]/80'
                       : unlocked
                       ? 'bg-[#080d19]/90 border-[#2a344e]'
                       : 'bg-[#080d19]/75 border-[#1c2232]'
@@ -676,6 +801,15 @@ export const GamesCityMapView: React.FC<GamesCityMapViewProps> = ({
                   >
                     {game.title}
                   </p>
+
+                  {unlocked && (
+                    <p className="text-[9px] font-mono text-[#8da2cb] truncate mt-0.5">
+                      {gameProfile.primarySkills
+                        .slice(0, 2)
+                        .map((s) => s.shortLabel)
+                        .join(' · ')}
+                    </p>
+                  )}
 
                   <div className="mt-1 flex items-center justify-center gap-1.5 text-[10px] font-mono tabular-nums">
                     {isSelected && unlocked ? (

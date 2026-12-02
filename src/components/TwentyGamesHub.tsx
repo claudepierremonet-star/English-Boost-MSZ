@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import {
   TWENTY_GAMES_METADATA,
   MiniGameMeta,
@@ -9,24 +9,8 @@ import {
   SpeedMatchPair,
   SPEED_MATCH_ROUNDS,
   WORD_SCRAMBLE_ITEMS,
-  WORD_SEARCH_PUZZLE,
   VERB_MASTER_ITEMS,
   HANGMAN_WORDS,
-  SENTENCE_BUILDER_ITEMS,
-  AUDIO_BLITZ_ITEMS,
-  ANTONYM_SYNONYM_ITEMS,
-  ODD_ONE_OUT_ITEMS,
-  FILL_THE_BLANK_ITEMS,
-  TRUE_OR_FALSE_ITEMS,
-  MEMORY_PAIRS_DATA,
-  BEAT_THE_CLOCK_WORDS,
-  WORD_SNAKE_CHAINS,
-  RIDDLE_ITEMS,
-  TONE_DETECTOR_ITEMS,
-  UK_VS_US_ITEMS,
-  IDIOM_HUNTER_ITEMS,
-  SPELLING_BEE_ITEMS,
-  BOSS_BATTLE_ROUNDS,
   ArcadeProgressionState,
   getStoredArcadeProgression,
   saveStoredArcadeProgression,
@@ -43,8 +27,6 @@ import {
   WordScrambleQuestion,
   WordScrambleWord,
   scrambleLetters,
-  SPEED_MATH_PROBLEMS,
-  MentalMathProblem,
   VerbMasterLevelKey,
   VERB_MASTER_LEVELS,
   generateVerbMasterQuestions,
@@ -59,17 +41,53 @@ import {
 import { StackedGamesShowcase } from './StackedGamesShowcase';
 import { GamesCityMapView } from './GamesCityMapView';
 import { DefiExpressModal } from './DefiExpressModal';
+import {
+  WordSearchGame,
+  SentenceBuilderGame,
+  AudioBlitzGame,
+  AntonymSynonymGame,
+  OddOneOutGame,
+  FillTheBlankGame,
+  TrueOrFalseGame,
+  MemoryPairsGame,
+  BeatTheClockGame,
+  WordSnakeGame,
+  RiddleSolverGame,
+  ToneDetectorGame,
+  UkVsUsGame,
+  IdiomHunterGame,
+  SpellingBeeGame,
+  BossBattleGame,
+  SpeedMentalMathGame
+} from './ArcadeMiniGameEngines';
 import type { CEFRLevel } from '../firebase/types';
 import { awardMszCoins } from '../utils/mszCoinsManager';
 import {
   playSelectCue,
   playCorrectCue,
   playIncorrectCue,
-  playVictoryCue
+  playVictoryCue,
+  isSoundEffectsEnabled,
+  toggleSoundEffects,
+  SOUND_EFFECTS_EVENT
 } from '../utils/soundEffects';
 import { GlassSlidingCapsule } from './GlassSlidingCapsule';
 import { useAdaptiveProfile } from '../hooks/useAdaptiveProfile';
 import { AdaptiveGlobalBanner } from './AdaptiveGlobalBanner';
+import { GameTrophyScene3D } from './GameTrophyScene3D';
+import {
+  TWENTY_MASTER_SKILLS_META,
+  Games20SkillsPerformanceStore,
+  buildGamesEcosystemSkillSummary,
+  computeMasterSkillPerformanceSummary,
+  computeRoundAccuracyPct,
+  formatDurationCompact,
+  getStoredGamesPerformanceStore,
+  recordGamePerformanceOutcome,
+  resolveGame20SkillsProfile,
+  saveGamesPerformanceStore
+} from '../utils/games20SkillsEngine';
+import { fetchSkillsRegistry, type SkillAdminItem } from '../services/skillsService';
 
 interface TwentyGamesHubProps {
   onXpEarned?: (xp: number) => void;
@@ -137,6 +155,11 @@ export const TwentyGamesHub: React.FC<TwentyGamesHubProps> = ({
     } catch {}
   }, [viewMode]);
 
+  const shouldReduceMotion = useReducedMotion();
+  const [registrySkills, setRegistrySkills] = useState<SkillAdminItem[] | undefined>(undefined);
+  const [show20SkillsPanel, setShow20SkillsPanel] = useState<boolean>(false);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => isSoundEffectsEnabled());
+
   // Progression globale (Niveau 1 à 99, +10 pts victoire, -5 pts défaite, déblocage séquentiel)
   const [progression, setProgression] = useState<ArcadeProgressionState>(() => getStoredArcadeProgression());
   const [resumableSession, setResumableSession] = useState<any | null>(() => getStoredActiveGameSession());
@@ -150,7 +173,7 @@ export const TwentyGamesHub: React.FC<TwentyGamesHubProps> = ({
   );
   const [pointsToast, setPointsToast] = useState<{ text: string; isGain: boolean } | null>(null);
 
-  // Hydratation asynchrone sécurisée depuis IndexedDB et Firestore au montage
+  // Hydratation asynchrone sécurisée depuis IndexedDB, Firestore et le registre des 20 Skills
   useEffect(() => {
     hydrateArcadeProgressionFromStorage().then((hydrated) => {
       setProgression((prev) => {
@@ -164,16 +187,71 @@ export const TwentyGamesHub: React.FC<TwentyGamesHubProps> = ({
         setResumableSession(storedSess);
       }
     });
+
+    let active = true;
+    fetchSkillsRegistry()
+      .then((snap) => {
+        if (active && Array.isArray(snap.skills)) {
+          setRegistrySkills(snap.skills);
+        }
+      })
+      .catch(() => {
+        // Fallback silencieux sur TWENTY_MASTER_SKILLS_META
+      });
+    return () => {
+      active = false;
+    };
   }, []);
+
+  useEffect(() => {
+    const onSoundEvent = (e: Event) => {
+      const custom = e as CustomEvent<boolean>;
+      if (typeof custom.detail === 'boolean') {
+        setSoundEnabled(custom.detail);
+      } else {
+        setSoundEnabled(isSoundEffectsEnabled());
+      }
+    };
+    window.addEventListener(SOUND_EFFECTS_EVENT, onSoundEvent);
+    return () => window.removeEventListener(SOUND_EFFECTS_EVENT, onSoundEvent);
+  }, []);
+
+  const enabledSkillIds = useMemo(() => {
+    if (!registrySkills) {
+      return new Set(TWENTY_MASTER_SKILLS_META.map((s) => s.id));
+    }
+    return new Set(registrySkills.filter((s) => s.enabled).map((s) => s.id));
+  }, [registrySkills]);
+
+  const ecosystemSummary = useMemo(
+    () => buildGamesEcosystemSkillSummary(TWENTY_GAMES_METADATA, progression, registrySkills),
+    [progression, registrySkills]
+  );
 
   const levelInfo = calculatePlayerLevel(progression.points);
 
-  // Stats session
+  const [perfStore, setPerfStore] = useState<Games20SkillsPerformanceStore>(() =>
+    getStoredGamesPerformanceStore()
+  );
+  const masterSkillsSummary = useMemo(
+    () => computeMasterSkillPerformanceSummary(perfStore, TWENTY_GAMES_METADATA, enabledSkillIds),
+    [perfStore, enabledSkillIds]
+  );
+
+  // Stats session & télémétrie manche en cours
   const [streak, setStreak] = useState<number>(0);
   const [sessionScore, setSessionScore] = useState<number>(0);
   const [showWinModal, setShowWinModal] = useState<boolean>(false);
   const [hearts, setHearts] = useState<number>(3);
+  const [elapsedRoundSec, setElapsedRoundSec] = useState<number>(0);
+  const [lastRoundTelemetry, setLastRoundTelemetry] = useState<{
+    durationMs: number;
+    accuracyPct: number;
+    isNewRecord: boolean;
+  } | null>(null);
   const heartsRef = useRef<number>(3);
+  const roundStartTimeRef = useRef<number>(Date.now());
+  const roundMistakesRef = useRef<number>(0);
   const pointsToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -181,10 +259,36 @@ export const TwentyGamesHub: React.FC<TwentyGamesHubProps> = ({
   }, [hearts]);
 
   useEffect(() => {
+    if (!activeGame || showWinModal || hearts <= 0) return;
+    const t = setInterval(() => {
+      setElapsedRoundSec(Math.max(0, Math.floor((Date.now() - roundStartTimeRef.current) / 1000)));
+    }, 1000);
+    return () => clearInterval(t);
+  }, [activeGame, showWinModal, hearts]);
+
+  useEffect(() => {
     return () => {
       if (pointsToastTimerRef.current) clearTimeout(pointsToastTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (howToPlayModal) {
+        setHowToPlayModal(null);
+      } else if (showWinModal) {
+        setShowWinModal(false);
+        setActiveGame(null);
+      } else if (activeGame) {
+        setActiveGame(null);
+      } else if (lockedGamePrompt) {
+        setLockedGamePrompt(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeGame, howToPlayModal, showWinModal, lockedGamePrompt]);
 
   // TTS Speech helper
   const speakText = (text: string) => {
@@ -227,6 +331,10 @@ export const TwentyGamesHub: React.FC<TwentyGamesHubProps> = ({
       return;
     }
     sfx.playPop();
+    roundStartTimeRef.current = Date.now();
+    roundMistakesRef.current = 0;
+    setElapsedRoundSec(0);
+    setLastRoundTelemetry(null);
     setActiveGame(game);
     heartsRef.current = 3;
     setHearts(3);
@@ -237,6 +345,26 @@ export const TwentyGamesHub: React.FC<TwentyGamesHubProps> = ({
     sfx.playWin();
     setSessionScore((prev) => prev + bonusXp);
     setStreak((prev) => prev + 1);
+
+    const durationMs = Math.max(800, Date.now() - roundStartTimeRef.current);
+    const mistakes = roundMistakesRef.current;
+    const accuracyPct = computeRoundAccuracyPct(mistakes);
+
+    if (activeGame) {
+      const prevBest = perfStore.byGameId[activeGame.id]?.bestTimeMs ?? null;
+      const isNewRecord = prevBest === null || durationMs < prevBest;
+      const nextPerf = recordGamePerformanceOutcome(perfStore, {
+        game: activeGame,
+        won: true,
+        durationMs,
+        mistakes,
+        xpEarned: bonusXp,
+        enabledSkillIds
+      });
+      setPerfStore(nextPerf);
+      saveGamesPerformanceStore(nextPerf);
+      setLastRoundTelemetry({ durationMs, accuracyPct, isNewRecord });
+    }
 
     // Système de points : +10 points cumulés par victoire réussie
     const prevPoints = progression.points;
@@ -305,6 +433,20 @@ export const TwentyGamesHub: React.FC<TwentyGamesHubProps> = ({
   };
 
   const handleDefeatPenalty = () => {
+    if (activeGame) {
+      const durationMs = Math.max(800, Date.now() - roundStartTimeRef.current);
+      const nextPerf = recordGamePerformanceOutcome(perfStore, {
+        game: activeGame,
+        won: false,
+        durationMs,
+        mistakes: roundMistakesRef.current,
+        xpEarned: 0,
+        enabledSkillIds
+      });
+      setPerfStore(nextPerf);
+      saveGamesPerformanceStore(nextPerf);
+    }
+
     // -5 points par défaite, cumulés, minimum 0
     const prevPoints = progression.points;
     const newPoints = Math.max(0, prevPoints - 5);
@@ -333,6 +475,7 @@ export const TwentyGamesHub: React.FC<TwentyGamesHubProps> = ({
 
   const handleHeartLost = () => {
     sfx.playWrong();
+    roundMistakesRef.current += 1;
     const next = Math.max(0, heartsRef.current - 1);
     heartsRef.current = next;
     setHearts(next);
@@ -659,53 +802,140 @@ export const TwentyGamesHub: React.FC<TwentyGamesHubProps> = ({
           />
         </div>
 
-        {/* SÉLECTEUR DE PRÉSENTATION : PLAN URBAIN (CITY MAP) · GRILLE · DECK ÉVENTAIL */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl bg-[#151b2b] border border-[#232a3a] mb-5">
-          <div className="flex flex-col gap-0.5">
-            <h2 className="font-serif font-bold text-base sm:text-lg text-[#dce2f8]">
-              Les {TWENTY_GAMES_METADATA.length} Jeux d&apos;Apprentissage
-            </h2>
-            <p className="text-xs text-[#99907c]">
-              Choisissez votre mode d&apos;exploration : carte urbaine, grille éditoriale ou deck interactif.
-            </p>
-          </div>
-
-          <div
-            ref={viewModeTrackRef}
-            role="tablist"
-            aria-label="Mode de présentation des jeux"
-            className="relative inline-flex items-center gap-1 p-1 rounded-full bg-[#0c1322] border border-[#232a3a] self-start sm:self-auto"
-          >
-            <GlassSlidingCapsule containerRef={viewModeTrackRef} activeKey={viewMode} />
-            {[
-              { id: 'map' as const, label: 'Plan Urbain', icon: 'map' },
-              { id: 'grid' as const, label: 'Grille', icon: 'grid_view' },
-              { id: 'deck' as const, label: 'Deck Éventail', icon: 'style' }
-            ].map((mode) => {
-              const active = viewMode === mode.id;
-              return (
+        {/* SÉLECTEUR DE PRÉSENTATION & SYNERGIE DES 20 SKILLS 3D */}
+        <div className="p-3.5 sm:p-4 rounded-2xl bg-[#151b2b] border border-[#232a3a] mb-5 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-col gap-0.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="font-serif font-bold text-base sm:text-lg text-[#dce2f8]">
+                  Les {TWENTY_GAMES_METADATA.length} Jeux d&apos;Apprentissage
+                </h2>
                 <button
-                  key={mode.id}
                   type="button"
-                  role="tab"
-                  aria-selected={active}
-                  data-capsule-key={mode.id}
                   onClick={() => {
                     sfx.playPop();
-                    setViewMode(mode.id);
+                    setShow20SkillsPanel((prev) => !prev);
                   }}
-                  className={`relative z-10 px-3.5 py-2 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-colors cursor-pointer ${
-                    active
-                      ? 'glass-capsule-active-text font-bold'
-                      : 'text-[#d0c5af] hover:text-[#dce2f8]'
-                  }`}
+                  aria-expanded={show20SkillsPanel}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-[#0c1322] hover:bg-[#192338] border border-[#f2ca50]/35 text-[11px] font-mono tabular-nums font-semibold text-[#f2ca50] transition-colors cursor-pointer"
                 >
-                  <span className="material-symbols-outlined text-sm">{mode.icon}</span>
-                  <span>{mode.label}</span>
+                  <span className="material-symbols-outlined text-xs">view_in_ar</span>
+                  <span>{ecosystemSummary.enabledMasterSkills}/20 Skills 3D</span>
+                  <span className="material-symbols-outlined text-xs">
+                    {show20SkillsPanel ? 'expand_less' : 'expand_more'}
+                  </span>
                 </button>
-              );
-            })}
+              </div>
+              <p className="text-xs text-[#99907c]">
+                Plan urbain 3D, grille interactive et deck éventail propulsés par les {ecosystemSummary.enabledMasterSkills} compétences clés.
+              </p>
+            </div>
+
+            <div
+              ref={viewModeTrackRef}
+              role="tablist"
+              aria-label="Mode de présentation des jeux"
+              className="relative inline-flex items-center gap-1 p-1 rounded-full bg-[#0c1322] border border-[#232a3a] self-start sm:self-auto"
+            >
+              <GlassSlidingCapsule containerRef={viewModeTrackRef} activeKey={viewMode} />
+              {[
+                { id: 'map' as const, label: 'Plan Urbain', icon: 'map' },
+                { id: 'grid' as const, label: 'Grille', icon: 'grid_view' },
+                { id: 'deck' as const, label: 'Deck Éventail', icon: 'style' }
+              ].map((mode) => {
+                const active = viewMode === mode.id;
+                return (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    data-capsule-key={mode.id}
+                    onClick={() => {
+                      sfx.playPop();
+                      setViewMode(mode.id);
+                    }}
+                    className={`relative z-10 px-3.5 py-2 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      active
+                        ? 'glass-capsule-active-text font-bold'
+                        : 'text-[#d0c5af] hover:text-[#dce2f8]'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-sm">{mode.icon}</span>
+                    <span>{mode.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
+
+          <AnimatePresence initial={false}>
+            {show20SkillsPanel && (
+              <motion.div
+                initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                transition={{ duration: 0.22 }}
+                className="overflow-hidden pt-3 border-t border-[#232a3a]"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                  {masterSkillsSummary.map((entry) => {
+                    const sk = entry.skill;
+                    const launchable = entry.associatedGames.find((g) => isGameUnlocked(g)) || entry.recommendedGame;
+                    const launchUnlocked = launchable ? isGameUnlocked(launchable) : false;
+                    return (
+                      <div
+                        key={sk.id}
+                        className={`px-3 py-2.5 rounded-xl border flex items-center justify-between gap-2 transition-colors ${
+                          entry.isEnabled
+                            ? 'bg-[#0c1322] border-[#26314c] text-[#dce2f8]'
+                            : 'bg-[#080c16] border-[#181f2e] text-[#64748b] opacity-60'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="material-symbols-outlined text-base shrink-0"
+                            style={{ color: entry.isEnabled ? sk.accentHex : '#64748b' }}
+                          >
+                            {sk.icon}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-[11px] font-semibold truncate leading-tight">
+                              {sk.shortLabel}
+                            </p>
+                            <p className="text-[9px] font-mono tabular-nums text-[#8da2cb] truncate">
+                              {entry.xpEarned > 0
+                                ? `+${entry.xpEarned} XP · ${entry.winsCount} victoire${entry.winsCount > 1 ? 's' : ''}`
+                                : `${entry.associatedGames.length} jeu${entry.associatedGames.length > 1 ? 'x' : ''} relié${entry.associatedGames.length > 1 ? 's' : ''}`}
+                            </p>
+                          </div>
+                        </div>
+
+                        {launchable && (
+                          <button
+                            type="button"
+                            onClick={() => handleLaunchGame(launchable)}
+                            className={`px-2 py-1 rounded-lg text-[10px] font-mono font-bold shrink-0 cursor-pointer transition-colors ${
+                              launchUnlocked
+                                ? 'bg-[#192338] hover:bg-[#f2ca50] text-[#f2ca50] hover:text-[#1a1200] border border-[#f2ca50]/35'
+                                : 'bg-[#111726] text-[#64748b] border border-white/5'
+                            }`}
+                            title={
+                              launchUnlocked
+                                ? `Entraîner avec ${launchable.title}`
+                                : `Conditions pour débloquer ${launchable.title}`
+                            }
+                          >
+                            #{String(launchable.number).padStart(2, '0')}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
 
         {/* PRÉSENTATION 1 : CITY MAP VIEW (PLAN URBAIN INTERACTIF DES JEUX) */}
@@ -714,6 +944,8 @@ export const TwentyGamesHub: React.FC<TwentyGamesHubProps> = ({
             games={TWENTY_GAMES_METADATA}
             progression={progression}
             playerLevel={levelInfo.level}
+            enabledSkillIds={enabledSkillIds}
+            perfByGameId={perfStore.byGameId}
             isGameUnlocked={isGameUnlocked}
             onSelectGame={handleLaunchGame}
             onShowHowToPlay={(game) => {
@@ -734,6 +966,7 @@ export const TwentyGamesHub: React.FC<TwentyGamesHubProps> = ({
             isGameUnlocked={isGameUnlocked}
             onSelectGame={handleLaunchGame}
             progression={progression}
+            enabledSkillIds={enabledSkillIds}
           />
         )}
 
@@ -794,27 +1027,63 @@ export const TwentyGamesHub: React.FC<TwentyGamesHubProps> = ({
 
       {/* Grid of the Mini-Games (visible in Grid View Mode) */}
       {viewMode === 'grid' && (
-      <div className="max-w-5xl mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+      <div
+        className="max-w-5xl mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4"
+        style={{ perspective: '1100px' }}
+      >
         {filteredGames.map((game) => {
           const unlocked = isGameUnlocked(game);
           const lockDetails = !unlocked ? getLockDetails(game) : null;
           const isCompleted = progression.completedGames.includes(game.id);
+          const skillProfile = resolveGame20SkillsProfile(game, enabledSkillIds);
+
+          const handleCardPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+            if (!unlocked || shouldReduceMotion) return;
+            const el = e.currentTarget;
+            const rect = el.getBoundingClientRect();
+            const nx = (e.clientX - rect.left) / Math.max(1, rect.width) - 0.5;
+            const ny = (e.clientY - rect.top) / Math.max(1, rect.height) - 0.5;
+            el.style.transform = `rotateX(${(-ny * 8).toFixed(2)}deg) rotateY(${(nx * 9).toFixed(2)}deg) translateY(-4px)`;
+          };
+
+          const handleCardPointerLeave = (e: React.PointerEvent<HTMLDivElement>) => {
+            e.currentTarget.style.transform = '';
+          };
 
           return (
             <div
               key={game.id}
+              onPointerMove={handleCardPointerMove}
+              onPointerLeave={handleCardPointerLeave}
               onClick={() => {
                 if (!unlocked) {
                   sfx.playWrong();
                   setLockedGamePrompt(game);
                 }
               }}
-              className={`group relative rounded-2xl p-4.5 transition-all duration-300 flex flex-col justify-between overflow-hidden ${
+              style={{
+                transition: 'transform 200ms cubic-bezier(0.16, 1, 0.3, 1), border-color 200ms ease, box-shadow 200ms ease',
+                boxShadow: unlocked
+                  ? `0 12px 26px -10px rgba(0, 0, 0, 0.72), inset 0 1px 0 ${skillProfile.primaryAccentHex}2a`
+                  : undefined
+              }}
+              className={`group relative rounded-2xl p-4.5 flex flex-col justify-between overflow-hidden ${
                 unlocked
-                  ? `bg-gradient-to-b ${game.bgGradient} border ${game.borderColor} hover:-translate-y-1 hover:shadow-xl cursor-default`
+                  ? `bg-gradient-to-b ${game.bgGradient} border ${game.borderColor} hover:border-[#f2ca50]/80 cursor-default`
                   : 'bg-[#10141f] border border-stone-800 shadow-md cursor-pointer hover:border-amber-500/50'
               }`}
             >
+              {/* Top Specular Edge */}
+              {unlocked && (
+                <div
+                  className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] opacity-65 group-hover:opacity-100 transition-opacity"
+                  style={{
+                    background: `linear-gradient(90deg, transparent, ${skillProfile.primaryAccentHex}, transparent)`
+                  }}
+                  aria-hidden="true"
+                />
+              )}
+
               {/* COUCHE GRISE AVEC CADENAS SI VERROUILLÉ */}
               {!unlocked && (
                 <div className="absolute inset-0 bg-[#070b14]/85 backdrop-blur-[2px] z-10 flex flex-col items-center justify-between p-4 text-center">
@@ -857,12 +1126,18 @@ export const TwentyGamesHub: React.FC<TwentyGamesHubProps> = ({
               )}
 
               {/* Contenu de la Carte (actif ou sous calque) */}
-              <div className={unlocked ? '' : 'filter grayscale opacity-30 select-none'}>
+              <div className={unlocked ? 'flex flex-col flex-1 justify-between' : 'filter grayscale opacity-30 select-none flex flex-col flex-1 justify-between'}>
                 {/* Top row: Number, icon, difficulty */}
                 <div>
                   <div className="flex items-start justify-between mb-3">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-11 h-11 rounded-xl bg-[#0c1322]/80 border border-white/10 flex items-center justify-center text-[#f2ca50] shadow-md group-hover:scale-110 transition-transform">
+                      <div
+                        className="w-11 h-11 rounded-xl bg-[#0c1322]/90 border flex items-center justify-center shadow-md group-hover:scale-110 transition-transform"
+                        style={{
+                          borderColor: `${skillProfile.primaryAccentHex}55`,
+                          color: isCompleted ? '#34d399' : skillProfile.primaryAccentHex
+                        }}
+                      >
                         <span className="material-symbols-outlined text-2xl">{game.icon}</span>
                       </div>
                       <div className="flex flex-col">
@@ -901,30 +1176,47 @@ export const TwentyGamesHub: React.FC<TwentyGamesHubProps> = ({
                   <h3 className="font-serif font-bold text-base text-[#dce2f8] group-hover:text-[#f2ca50] transition-colors leading-snug">
                     {game.title}
                   </h3>
-                  <p className="text-xs text-[#f2ca50]/90 font-medium mt-0.5 mb-2">
+                  <p className="text-xs font-medium mt-0.5 mb-1.5" style={{ color: skillProfile.primaryAccentHex }}>
                     {game.subtitle}
                   </p>
-                  <p className="text-[11px] text-[#d0c5af]/80 line-clamp-2 leading-relaxed">
-                    {game.howToPlay.goal}
+                  <p className="text-[11px] text-[#d0c5af]/85 line-clamp-2 leading-relaxed">
+                    {skillProfile.uxBoostHeadlineFr}
                   </p>
                 </div>
 
-                {/* Bottom Actions */}
-                <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between">
-                  <span className="text-[11px] font-mono tabular-nums font-bold text-amber-300 flex items-center gap-1">
-                    <span className="material-symbols-outlined text-sm">stars</span>
-                    +{game.xpReward} XP
-                  </span>
+                {/* Skills Attribution & Bottom Actions */}
+                <div className="mt-3.5 pt-2.5 border-t border-white/10 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                    <span className="text-[#8da2cb] truncate">
+                      {skillProfile.primarySkills
+                        .slice(0, 2)
+                        .map((s) => s.shortLabel)
+                        .join(' · ')}
+                    </span>
+                    {perfStore.byGameId[game.id]?.wins ? (
+                      <span className="text-emerald-300 tabular-nums shrink-0 font-bold">
+                        {formatDurationCompact(perfStore.byGameId[game.id].bestTimeMs)} ·{' '}
+                        {perfStore.byGameId[game.id].bestAccuracyPct}%
+                      </span>
+                    ) : null}
+                  </div>
 
-                  <button
-                    type="button"
-                    disabled={!unlocked}
-                    onClick={() => handleLaunchGame(game)}
-                    className="px-3 py-1.5 rounded-xl bg-[#f2ca50] hover:bg-[#ffe088] text-[#3c2f00] font-bold text-xs uppercase tracking-wider transition-all shadow-md active:scale-95 flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                  >
-                    <span>Jouer</span>
-                    <span className="material-symbols-outlined text-sm">play_arrow</span>
-                  </button>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-mono tabular-nums font-bold text-amber-300 flex items-center gap-1">
+                      <span className="material-symbols-outlined text-sm">stars</span>
+                      +{game.xpReward} XP
+                    </span>
+
+                    <button
+                      type="button"
+                      disabled={!unlocked}
+                      onClick={() => handleLaunchGame(game)}
+                      className="px-3 py-1.5 rounded-xl bg-[#f2ca50] hover:bg-[#ffe088] text-[#3c2f00] font-bold text-xs uppercase tracking-wider transition-all shadow-md active:scale-95 flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <span>Jouer</span>
+                      <span className="material-symbols-outlined text-sm">play_arrow</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1032,182 +1324,340 @@ export const TwentyGamesHub: React.FC<TwentyGamesHubProps> = ({
         </div>
       )}
 
-      {/* GAME RUNNER MODAL (Interactive Canvas for the active game) */}
-      {activeGame && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
-          <div className="bg-[#121927] border border-[#f2ca50]/50 rounded-3xl w-full max-w-2xl max-h-[92vh] overflow-y-auto flex flex-col shadow-2xl relative">
-            {/* Game Topbar */}
-            <div className="p-4 border-b border-[#232a3a] flex items-center justify-between bg-[#0c1322]/80 sticky top-0 z-20">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-[#191f2f] border border-[#f2ca50]/40 flex items-center justify-center text-[#f2ca50]">
-                  <span className="material-symbols-outlined text-xl">{activeGame.icon}</span>
-                </div>
-                <div>
-                  <h3
-                    className={`font-serif text-sm sm:text-base ${
-                      activeGame.id === 'speed-match'
-                        ? 'text-orange-500 font-black'
-                        : 'text-white font-bold'
-                    }`}
-                  >
-                    {activeGame.title}
-                  </h3>
-                  {activeGame.id === 'speed-match' ? (
-                    <span className="inline-block px-2 py-0.5 rounded-md bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-400 text-black text-[10px] font-black tracking-tight shadow-sm border border-amber-200">
-                      Traduction Éclair • 3 Niveaux
-                    </span>
-                  ) : (
-                    <span className="text-[10px] text-[#f2ca50] font-mono">
-                      {activeGame.subtitle}
-                    </span>
-                  )}
-                </div>
-              </div>
+      {/* GAME RUNNER MODAL (Interactive 3D Stage for all 21 games) */}
+      {activeGame && (() => {
+        const activeProfile = resolveGame20SkillsProfile(activeGame, enabledSkillIds);
+        const activeCompleted = progression.completedGames.includes(activeGame.id);
+        const prevGame = TWENTY_GAMES_METADATA.find((g) => g.number === activeGame.number - 1);
+        const nextGame = TWENTY_GAMES_METADATA.find((g) => g.number === activeGame.number + 1);
+        const canGoNext = nextGame && isGameUnlocked(nextGame);
 
-              <div className="flex items-center gap-3">
-                {/* Lives / Hearts */}
-                <div className="flex items-center gap-0.5">
-                  {[1, 2, 3].map((h) => (
-                    <span
-                      key={h}
-                      className={`text-base transition-transform ${
-                        h <= hearts ? 'text-rose-500 scale-100' : 'text-gray-600 scale-90'
-                      }`}
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
+            <div
+              className="bg-[#101726] border rounded-3xl w-full max-w-2xl max-h-[92vh] overflow-y-auto flex flex-col shadow-2xl relative"
+              style={{
+                borderColor: `${activeProfile.primaryAccentHex}75`,
+                boxShadow: `0 25px 60px -12px rgba(0, 0, 0, 0.85), 0 0 36px -10px ${activeProfile.primaryAccentHex}35`
+              }}
+            >
+              {/* 3D Atelier Stage Topbar */}
+              <div className="p-3.5 sm:p-4 border-b border-[#232a3a] bg-gradient-to-r from-[#0a101d] via-[#131c31] to-[#0a101d] sticky top-0 z-20 space-y-2.5">
+                <div className="flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className="w-12 h-12 rounded-xl bg-[#070b15] border shrink-0 overflow-hidden shadow-inner"
+                      style={{ borderColor: `${activeProfile.primaryAccentHex}60` }}
                     >
-                      ❤️
-                    </span>
-                  ))}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveGame(null)}
-                  className="p-1.5 rounded-xl bg-[#191f2f] hover:bg-[#232a3a] text-[#d0c5af] transition-colors"
-                >
-                  <span className="material-symbols-outlined text-lg">close</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Active Game Engine */}
-            <div className="p-5 sm:p-6 flex-1 flex flex-col justify-center">
-              {hearts <= 0 ? (
-                <div className="text-center py-8">
-                  <div className="text-5xl mb-3 animate-bounce">💔</div>
-                  <h4 className="font-serif font-bold text-xl text-white mb-2">
-                    Partie terminée !
-                  </h4>
-
-                  {/* Pénalité de défaite */}
-                  <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-300 font-mono font-bold text-xs mb-3">
-                    <span className="material-symbols-outlined text-sm">trending_down</span>
-                    <span>-5 Points déduits • Total : {progression.points} pts</span>
+                      <GameTrophyScene3D
+                        archetype={activeProfile.archetype3D}
+                        accentHex={activeProfile.primaryAccentHex}
+                        secondaryHex={activeProfile.secondaryAccentHex}
+                        intensity="compact"
+                        isCompleted={activeCompleted}
+                        streakCount={streak}
+                        className="w-full h-full"
+                        label={`Emblème 3D ${activeGame.title}`}
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 text-[10px] font-mono tabular-nums text-[#9db0d5] flex-wrap">
+                        <span className="font-bold" style={{ color: activeProfile.primaryAccentHex }}>
+                          JEU #{String(activeGame.number).padStart(2, '0')}/{TWENTY_GAMES_METADATA.length}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{activeGame.difficulty}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-sky-300 font-semibold">
+                          ⏱ {elapsedRoundSec}s
+                        </span>
+                        {perfStore.byGameId[activeGame.id]?.bestTimeMs && (
+                          <>
+                            <span aria-hidden="true" className="hidden sm:inline">·</span>
+                            <span className="hidden sm:inline text-emerald-300">
+                              Record {formatDurationCompact(perfStore.byGameId[activeGame.id].bestTimeMs)}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <h3 className="font-serif font-bold text-sm sm:text-base text-white truncate">
+                        {activeGame.title}
+                        <span className="hidden sm:inline text-xs font-sans font-normal text-[#94a3b8]">
+                          {' '}— {activeGame.subtitle}
+                        </span>
+                      </h3>
+                    </div>
                   </div>
 
-                  <p className="text-xs text-[#d0c5af] mb-6 max-w-xs mx-auto leading-relaxed">
-                    Ne te décourage pas, l'erreur fait partie de l'apprentissage ! Chaque victoire te redonne <strong>+10 points</strong>. Retente ta chance pour maîtriser ce défi.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHearts(3);
-                    }}
-                    className="px-6 py-2.5 rounded-xl bg-[#f2ca50] text-[#3c2f00] font-black text-xs uppercase tracking-wider hover:bg-[#ffe088] shadow-lg active:scale-95 transition-all"
-                  >
-                    Recommencer
-                  </button>
-                </div>
-              ) : (
-                <ActiveGameRenderer
-                  gameId={activeGame.id}
-                  xpReward={activeGame.xpReward}
-                  onSuccess={() => handleVictory(activeGame.xpReward)}
-                  onError={handleHeartLost}
-                  speak={speakText}
-                  playerLevel={levelInfo.level}
-                />
-              )}
-            </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {/* Lives / Hearts */}
+                    <div className="flex items-center gap-0.5 mr-1" aria-label={`${hearts} vies restantes`}>
+                      {[1, 2, 3].map((h) => (
+                        <span
+                          key={h}
+                          className={`text-sm sm:text-base transition-transform ${
+                            h <= hearts ? 'text-rose-500 scale-100' : 'text-gray-700 scale-90'
+                          }`}
+                        >
+                          ❤️
+                        </span>
+                      ))}
+                    </div>
 
-            {/* In-Game Tip Footnote */}
-            <div className="p-3 bg-[#0c1322] border-t border-[#232a3a] text-center text-[11px] text-[#99907c] flex items-center justify-center gap-2">
-              <span className="material-symbols-outlined text-sm text-[#f2ca50]">tips_and_updates</span>
-              <span>{activeGame.howToPlay.tip}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextState = toggleSoundEffects();
+                        setSoundEnabled(nextState);
+                      }}
+                      className="p-1.5 rounded-xl bg-[#191f2f] hover:bg-[#232a3a] border border-[#2a334a] text-[#d0c5af] hover:text-[#f2ca50] transition-colors cursor-pointer"
+                      title={soundEnabled ? 'Couper les effets sonores' : 'Activer les effets sonores'}
+                      aria-label={soundEnabled ? 'Couper les effets sonores' : 'Activer les effets sonores'}
+                    >
+                      <span className="material-symbols-outlined text-base">
+                        {soundEnabled ? 'volume_up' : 'volume_off'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sfx.playPop();
+                        setHowToPlayModal(activeGame);
+                      }}
+                      className="p-1.5 rounded-xl bg-[#191f2f] hover:bg-[#232a3a] border border-[#2a334a] text-[#d0c5af] hover:text-[#f2ca50] transition-colors cursor-pointer"
+                      title="Afficher les règles"
+                      aria-label="Afficher les règles"
+                    >
+                      <span className="material-symbols-outlined text-base">help_outline</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveGame(null)}
+                      className="p-1.5 rounded-xl bg-[#191f2f] hover:bg-[#232a3a] border border-[#2a334a] text-[#d0c5af] hover:text-white transition-colors cursor-pointer"
+                      title="Fermer (Échap)"
+                      aria-label="Fermer le jeu"
+                    >
+                      <span className="material-symbols-outlined text-base">close</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* 20-Skills Resonance & Quick Navigation Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/5 text-[10px] font-mono">
+                  <span className="text-[#9db0d5] truncate">
+                    <span className="text-[#f2ca50] font-bold">Skills :</span>{' '}
+                    {activeProfile.primarySkills.map((s) => s.shortLabel).join(' · ')}
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {prevGame && isGameUnlocked(prevGame) && (
+                      <button
+                        type="button"
+                        onClick={() => handleLaunchGame(prevGame)}
+                        className="px-2 py-0.5 rounded-md bg-[#191f2f] hover:bg-[#253047] border border-white/10 text-[#cbd5e1] cursor-pointer transition-colors"
+                      >
+                        ← #{String(prevGame.number).padStart(2, '0')}
+                      </button>
+                    )}
+                    {canGoNext && nextGame && (
+                      <button
+                        type="button"
+                        onClick={() => handleLaunchGame(nextGame)}
+                        className="px-2 py-0.5 rounded-md bg-[#191f2f] hover:bg-[#253047] border border-white/10 text-[#f2ca50] cursor-pointer transition-colors"
+                      >
+                        #{String(nextGame.number).padStart(2, '0')} →
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Active Game Engine */}
+              <div className="p-5 sm:p-6 flex-1 flex flex-col justify-center">
+                {hearts <= 0 ? (
+                  <div className="text-center py-8">
+                    <div className="text-5xl mb-3">💔</div>
+                    <h4 className="font-serif font-bold text-xl text-white mb-2">
+                      Partie terminée !
+                    </h4>
+
+                    {/* Pénalité de défaite */}
+                    <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-300 font-mono font-bold text-xs mb-3">
+                      <span className="material-symbols-outlined text-sm">trending_down</span>
+                      <span>-5 Points déduits • Total : {progression.points} pts</span>
+                    </div>
+
+                    <p className="text-xs text-[#d0c5af] mb-6 max-w-xs mx-auto leading-relaxed">
+                      Ne te décourage pas, l&apos;erreur fait partie de l&apos;apprentissage ! Chaque victoire te redonne <strong>+10 points</strong>. Retente ta chance pour maîtriser ce défi.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        roundStartTimeRef.current = Date.now();
+                        roundMistakesRef.current = 0;
+                        setElapsedRoundSec(0);
+                        heartsRef.current = 3;
+                        setHearts(3);
+                      }}
+                      className="px-6 py-2.5 rounded-xl bg-[#f2ca50] text-[#3c2f00] font-black text-xs uppercase tracking-wider hover:bg-[#ffe088] shadow-lg active:scale-95 transition-all cursor-pointer"
+                    >
+                      Recommencer
+                    </button>
+                  </div>
+                ) : (
+                  <ActiveGameRenderer
+                    gameId={activeGame.id}
+                    xpReward={activeGame.xpReward}
+                    onSuccess={() => handleVictory(activeGame.xpReward)}
+                    onError={handleHeartLost}
+                    speak={speakText}
+                    playerLevel={levelInfo.level}
+                  />
+                )}
+              </div>
+
+              {/* In-Game UX & Tip Footnote */}
+              <div className="p-3 bg-[#0c1322] border-t border-[#232a3a] text-center text-[11px] text-[#99907c] flex flex-wrap items-center justify-center gap-2">
+                <span className="material-symbols-outlined text-sm text-[#f2ca50]">tips_and_updates</span>
+                <span>{activeGame.howToPlay.tip}</span>
+                <span aria-hidden="true" className="hidden sm:inline">·</span>
+                <span className="hidden sm:inline font-mono text-[#7c8eb2]">
+                  {activeProfile.interactionCueFr}
+                </span>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* VICTORY / WIN MODAL */}
-      {showWinModal && activeGame && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
-          <div className="bg-[#121927] border-2 border-[#f2ca50] rounded-3xl p-6 max-w-sm w-full text-center shadow-[0_0_40px_rgba(242,202,80,0.3)] animate-scaleUp">
-            <div className="text-6xl mb-3 animate-bounce">🏆</div>
-            <h3 className="font-serif font-black text-2xl text-white mb-1">
-              Mission Réussie !
-            </h3>
-            <p className="text-xs text-[#d0c5af] mb-4">
-              Tu as brillamment réussi le mini-jeu <strong>{activeGame.title}</strong> !
-            </p>
+      {showWinModal && activeGame && (() => {
+        const winProfile = resolveGame20SkillsProfile(activeGame, enabledSkillIds);
+        const nextUnlockable = TWENTY_GAMES_METADATA.find((g) => g.number === activeGame.number + 1);
+        const canLaunchNext = nextUnlockable && isGameUnlocked(nextUnlockable);
 
-            {/* Récompense Points & Déblocage */}
-            <div className="p-3.5 rounded-2xl bg-[#0c1322] border border-[#f2ca50]/30 mb-4 space-y-2.5">
-              <div className="flex items-center justify-around">
-                <div className="text-center">
-                  <span className="text-[10px] text-emerald-400 uppercase font-mono font-bold block">POINTS NIVEAU</span>
-                  <span className="font-mono font-black text-xl text-emerald-300">+10 pts</span>
-                </div>
-                <div className="w-[1px] h-8 bg-white/10" />
-                <div className="text-center">
-                  <span className="text-[10px] text-[#99907c] uppercase font-mono block">XP GAGNÉS</span>
-                  <span className="font-mono font-black text-xl text-[#f2ca50]">+{activeGame.xpReward} XP</span>
-                </div>
-                <div className="w-[1px] h-8 bg-white/10" />
-                <div className="text-center">
-                  <span className="text-[10px] text-[#99907c] uppercase font-mono block">SÉRIE FEU</span>
-                  <span className="font-mono font-black text-xl text-amber-400">🔥 {streak}</span>
-                </div>
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
+            <div className="bg-[#121927] border-2 border-[#f2ca50] rounded-3xl p-6 max-w-sm w-full text-center shadow-[0_0_40px_rgba(242,202,80,0.3)] animate-scaleUp">
+              <div className="w-24 h-24 mx-auto mb-3 rounded-2xl bg-[#070b15] border border-[#f2ca50]/45 overflow-hidden shadow-lg">
+                <GameTrophyScene3D
+                  archetype={winProfile.archetype3D}
+                  accentHex="#f2ca50"
+                  secondaryHex={winProfile.secondaryAccentHex}
+                  intensity="stage"
+                  isCompleted
+                  streakCount={streak}
+                  className="w-full h-full"
+                  label="Trophée 3D de victoire"
+                />
               </div>
 
-              <div className="pt-2 border-t border-white/5 flex items-center justify-between text-xs font-mono">
-                <span className="text-gray-400">Niveau Actuel :</span>
-                <span className="text-amber-300 font-bold">Niv. {levelInfo.level} ({levelInfo.pointsInCurrentLevel}/100 pts)</span>
-              </div>
-            </div>
+              <h3 className="font-serif font-black text-2xl text-white mb-1">
+                Mission Réussie !
+              </h3>
+              <p className="text-xs text-[#d0c5af] mb-4">
+                Tu as brillamment réussi le mini-jeu <strong>{activeGame.title}</strong> !
+              </p>
 
-            {/* Déblocage du prochain jeu */}
-            {activeGame.number < 20 && (
-              <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-semibold mb-4 flex items-center justify-center gap-1.5">
-                <span className="material-symbols-outlined text-sm">lock_open</span>
-                <span>Prochain Jeu #{activeGame.number + 1} Débloqué !</span>
-              </div>
-            )}
+              {/* Récompense Points & Déblocage */}
+              <div className="p-3.5 rounded-2xl bg-[#0c1322] border border-[#f2ca50]/30 mb-4 space-y-2.5">
+                <div className="flex items-center justify-around">
+                  <div className="text-center">
+                    <span className="text-[10px] text-emerald-400 uppercase font-mono font-bold block">POINTS NIVEAU</span>
+                    <span className="font-mono font-black text-xl text-emerald-300">+10 pts</span>
+                  </div>
+                  <div className="w-[1px] h-8 bg-white/10" />
+                  <div className="text-center">
+                    <span className="text-[10px] text-[#99907c] uppercase font-mono block">XP GAGNÉS</span>
+                    <span className="font-mono font-black text-xl text-[#f2ca50]">+{activeGame.xpReward} XP</span>
+                  </div>
+                  <div className="w-[1px] h-8 bg-white/10" />
+                  <div className="text-center">
+                    <span className="text-[10px] text-[#99907c] uppercase font-mono block">SÉRIE FEU</span>
+                    <span className="font-mono font-black text-xl text-amber-400">🔥 {streak}</span>
+                  </div>
+                </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowWinModal(false);
-                  setActiveGame(null);
-                }}
-                className="flex-1 py-2.5 rounded-xl bg-[#191f2f] hover:bg-[#232a3a] text-[#d0c5af] font-bold text-xs uppercase"
-              >
-                Retour Arcade
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowWinModal(false);
-                  setHearts(3);
-                }}
-                className="flex-1 py-2.5 rounded-xl bg-[#f2ca50] hover:bg-[#ffe088] text-[#3c2f00] font-black text-xs uppercase shadow-md"
-              >
-                Rejouer
-              </button>
+                <div className="pt-2 border-t border-white/5 flex items-center justify-between text-xs font-mono">
+                  <span className="text-gray-400">Niveau Actuel :</span>
+                  <span className="text-amber-300 font-bold">Niv. {levelInfo.level} ({levelInfo.pointsInCurrentLevel}/100 pts)</span>
+                </div>
+
+                {lastRoundTelemetry && (
+                  <div className="pt-2 border-t border-white/5 grid grid-cols-2 gap-2 text-[11px] font-mono tabular-nums">
+                    <div className="px-2.5 py-1.5 rounded-lg bg-[#121927] border border-white/5">
+                      <span className="text-[#99907c] block text-[9px] uppercase">Temps</span>
+                      <span className="text-sky-300 font-bold">
+                        {formatDurationCompact(lastRoundTelemetry.durationMs)}
+                        {lastRoundTelemetry.isNewRecord ? ' ★ Record' : ''}
+                      </span>
+                    </div>
+                    <div className="px-2.5 py-1.5 rounded-lg bg-[#121927] border border-white/5">
+                      <span className="text-[#99907c] block text-[9px] uppercase">Précision</span>
+                      <span className="text-emerald-300 font-bold">
+                        {lastRoundTelemetry.accuracyPct}%
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Compétences 20-Skills renforcées */}
+              <div className="mb-3 text-[10px] font-mono text-[#9db0d5]">
+                Skills renforcés :{' '}
+                <span className="text-[#f2ca50]">
+                  {winProfile.primarySkills.map((s) => s.shortLabel).join(' · ')}
+                </span>
+              </div>
+
+              {/* Déblocage du prochain jeu */}
+              {activeGame.number < TWENTY_GAMES_METADATA.length && (
+                <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-semibold mb-4 flex items-center justify-center gap-1.5">
+                  <span className="material-symbols-outlined text-sm">lock_open</span>
+                  <span>Prochain Jeu #{activeGame.number + 1} Débloqué !</span>
+                </div>
+              )}
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowWinModal(false);
+                    setActiveGame(null);
+                  }}
+                  className="flex-1 py-2.5 rounded-xl bg-[#191f2f] hover:bg-[#232a3a] text-[#d0c5af] font-bold text-xs uppercase cursor-pointer"
+                >
+                  Arcade
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    roundStartTimeRef.current = Date.now();
+                    roundMistakesRef.current = 0;
+                    setElapsedRoundSec(0);
+                    setShowWinModal(false);
+                    heartsRef.current = 3;
+                    setHearts(3);
+                  }}
+                  className="flex-1 py-2.5 rounded-xl bg-[#1f2940] hover:bg-[#293754] border border-[#f2ca50]/35 text-[#f2ca50] font-bold text-xs uppercase cursor-pointer"
+                >
+                  Rejouer
+                </button>
+                {canLaunchNext && nextUnlockable && (
+                  <button
+                    type="button"
+                    onClick={() => handleLaunchGame(nextUnlockable)}
+                    className="flex-1 py-2.5 rounded-xl bg-[#f2ca50] hover:bg-[#ffe088] text-[#3c2f00] font-black text-xs uppercase shadow-md cursor-pointer"
+                  >
+                    Suivant →
+                  </button>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* MODAL JEU VERROUILLÉ */}
       {lockedGamePrompt && (
@@ -1417,10 +1867,10 @@ export const TwentyGamesHub: React.FC<TwentyGamesHubProps> = ({
               <div className="p-3.5 rounded-2xl bg-[#0c1322] border border-white/5 space-y-2">
                 <h4 className="font-bold text-amber-300 text-sm flex items-center gap-1.5">
                   <span className="material-symbols-outlined text-base">lock</span>
-                  2. Déblocage Séquentiel des 20 Jeux
+                  2. Déblocage Séquentiel des {TWENTY_GAMES_METADATA.length} Jeux
                 </h4>
                 <p className="leading-relaxed">
-                  Tu commences avec le <strong>Jeu #1 (Speed Match)</strong>. Une fois remporté, tu débloques le Jeu #2 (Word Scramble), puis le #3, le #4, et ainsi de suite jusqu'au boss final #20 ! Un jeu non débloqué affiche un cadenas 🔒 et un voile gris.
+                  Tu commences avec le <strong>Jeu #1 (Speed Match)</strong>. Une fois remporté, tu débloques le Jeu #2 (Word Scramble), puis le #3, le #4, jusqu&apos;au boss final #20 et au défi #21 (Speed Mental Math) !
                 </p>
               </div>
 
@@ -1544,7 +1994,7 @@ const ActiveGameRenderer: React.FC<ActiveGameRendererProps> = ({
     case 'speed-math':
       return <SpeedMentalMathGame onSuccess={onSuccess} onError={onError} speak={speak} playerLevel={playerLevel} />;
     case 'word-search':
-      return <WordSearchGame onSuccess={onSuccess} onError={onError} />;
+      return <WordSearchGame onSuccess={onSuccess} onError={onError} speak={speak} />;
     case 'verb-master':
       return <VerbMasterGame onSuccess={onSuccess} onError={onError} speak={speak} playerLevel={playerLevel} />;
     case 'astro-hangman':
@@ -1554,31 +2004,31 @@ const ActiveGameRenderer: React.FC<ActiveGameRendererProps> = ({
     case 'audio-blitz':
       return <AudioBlitzGame onSuccess={onSuccess} onError={onError} speak={speak} />;
     case 'antonym-synonym':
-      return <AntonymSynonymGame onSuccess={onSuccess} onError={onError} />;
+      return <AntonymSynonymGame onSuccess={onSuccess} onError={onError} speak={speak} />;
     case 'odd-one-out':
-      return <OddOneOutGame onSuccess={onSuccess} onError={onError} />;
+      return <OddOneOutGame onSuccess={onSuccess} onError={onError} speak={speak} />;
     case 'fill-the-blank':
-      return <FillTheBlankGame onSuccess={onSuccess} onError={onError} />;
+      return <FillTheBlankGame onSuccess={onSuccess} onError={onError} speak={speak} />;
     case 'true-or-false':
       return <TrueOrFalseGame onSuccess={onSuccess} onError={onError} />;
     case 'memory-pairs':
-      return <MemoryPairsGame onSuccess={onSuccess} onError={onError} />;
+      return <MemoryPairsGame onSuccess={onSuccess} onError={onError} speak={speak} />;
     case 'beat-the-clock':
-      return <BeatTheClockGame onSuccess={onSuccess} onError={onError} />;
+      return <BeatTheClockGame onSuccess={onSuccess} onError={onError} speak={speak} />;
     case 'word-snake':
-      return <WordSnakeGame onSuccess={onSuccess} onError={onError} />;
+      return <WordSnakeGame onSuccess={onSuccess} onError={onError} speak={speak} />;
     case 'riddle-solver':
-      return <RiddleSolverGame onSuccess={onSuccess} onError={onError} />;
+      return <RiddleSolverGame onSuccess={onSuccess} onError={onError} speak={speak} />;
     case 'tone-detector':
-      return <ToneDetectorGame onSuccess={onSuccess} onError={onError} />;
+      return <ToneDetectorGame onSuccess={onSuccess} onError={onError} speak={speak} />;
     case 'uk-vs-us':
-      return <UkVsUsGame onSuccess={onSuccess} onError={onError} />;
+      return <UkVsUsGame onSuccess={onSuccess} onError={onError} speak={speak} />;
     case 'idiom-hunter':
-      return <IdiomHunterGame onSuccess={onSuccess} onError={onError} />;
+      return <IdiomHunterGame onSuccess={onSuccess} onError={onError} speak={speak} />;
     case 'spelling-bee':
       return <SpellingBeeGame onSuccess={onSuccess} onError={onError} speak={speak} />;
     case 'boss-battle':
-      return <BossBattleGame onSuccess={onSuccess} onError={onError} />;
+      return <BossBattleGame onSuccess={onSuccess} onError={onError} speak={speak} />;
     default:
       return <div>Jeu en cours de chargement...</div>;
   }
@@ -2898,378 +3348,7 @@ const WordScrambleGame: React.FC<WordScrambleGameProps> = ({ onSuccess, onError,
   );
 };
 
-// =====================================================================
-// SPEED MENTAL MATH (Calcul Mental Rapide & Nombres en Anglais)
-// Mini-jeu simple, sophistiqué et ludique présentant les bases du calcul mental rapide
-// =====================================================================
-
-interface SpeedMentalMathGameProps {
-  onSuccess: () => void;
-  onError: () => void;
-  speak?: (text: string) => void;
-  playerLevel: number;
-}
-
-const SpeedMentalMathGame: React.FC<SpeedMentalMathGameProps> = ({ onSuccess, onError, speak }) => {
-  const [problemIndex, setProblemIndex] = useState(0);
-  const [score, setScore] = useState(0);
-  const [streak, setStreak] = useState(0);
-  const [selectedOption, setSelectedOption] = useState<number | null>(null);
-  const [isAnswered, setIsAnswered] = useState(false);
-  const [isCorrect, setIsCorrect] = useState(false);
-  const [showTrickDetail, setShowTrickDetail] = useState(false);
-  const [activeTab, setActiveTab] = useState<'play' | 'cheatsheet'>('play');
-
-  // Timer
-  const [timeLeft, setTimeLeft] = useState(25);
-  const onErrorRef = useRef(onError);
-  onErrorRef.current = onError;
-
-  const problem = SPEED_MATH_PROBLEMS[problemIndex % SPEED_MATH_PROBLEMS.length];
-
-  // Décompte
-  useEffect(() => {
-    if (isAnswered || activeTab !== 'play') return;
-    const interval = setInterval(() => {
-      setTimeLeft((prev) => Math.max(0, prev - 1));
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [isAnswered, activeTab, problemIndex]);
-
-  useEffect(() => {
-    if (isAnswered || activeTab !== 'play') return;
-    if (timeLeft === 0) {
-      sfx.playWrong();
-      onErrorRef.current();
-      setIsAnswered(true);
-      setIsCorrect(false);
-    }
-  }, [timeLeft, isAnswered, activeTab]);
-
-  // Prononcer la question en anglais à l'apparition
-  useEffect(() => {
-    if (problem && speak && activeTab === 'play') {
-      speak(problem.enAudioPhrase);
-    }
-  }, [problemIndex, activeTab]);
-
-  const handleSelectOption = (opt: number) => {
-    if (isAnswered) return;
-    setSelectedOption(opt);
-    setIsAnswered(true);
-
-    if (opt === problem.correctAnswer) {
-      sfx.playCorrect();
-      setIsCorrect(true);
-      setScore((s) => s + 10);
-      setStreak((st) => st + 1);
-      setShowTrickDetail(true);
-      onSuccess(); // +10 XP
-    } else {
-      sfx.playWrong();
-      setIsCorrect(false);
-      setStreak(0);
-      setShowTrickDetail(true);
-      onError(); // -5 XP
-    }
-  };
-
-  const handleNextProblem = () => {
-    sfx.playPop();
-    setIsAnswered(false);
-    setSelectedOption(null);
-    setShowTrickDetail(false);
-    setTimeLeft(25);
-    setProblemIndex((prev) => prev + 1);
-  };
-
-  return (
-    <div className="space-y-6 max-w-2xl mx-auto text-slate-100 select-none">
-      {/* Header Banner */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0c1322] via-[#172554]/40 to-[#0c1322] border-2 border-[#f2ca50]/50 p-5 shadow-2xl text-center">
-        <div className="flex items-center justify-between mb-2">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#f2ca50]/15 border border-[#f2ca50]/40 text-[#f2ca50] text-xs font-mono font-bold uppercase tracking-widest shadow-sm">
-            <span className="material-symbols-outlined text-[15px]">calculate</span>
-            Speed Mental Math • Calcul Mental Rapide
-          </div>
-
-          {/* Onglets Jouer / Fiche Astuces */}
-          <div className="inline-flex p-0.5 rounded-xl bg-[#070b14] border border-[#232a3a]">
-            <button
-              type="button"
-              onClick={() => setActiveTab('play')}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
-                activeTab === 'play'
-                  ? 'bg-[#f2ca50] text-[#1e1b4b] shadow'
-                  : 'text-[#94a3b8] hover:text-white'
-              }`}
-            >
-              Défi
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('cheatsheet')}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
-                activeTab === 'cheatsheet'
-                  ? 'bg-[#f2ca50] text-[#1e1b4b] shadow'
-                  : 'text-[#94a3b8] hover:text-white'
-              }`}
-            >
-              Les 6 Astuces Secrètes
-            </button>
-          </div>
-        </div>
-
-        <h3 className="text-xl sm:text-2xl font-serif font-black text-white">
-          Les Secrets du Calcul Mental Rapide
-        </h3>
-        <p className="text-xs text-[#cbd5e1] max-w-lg mx-auto font-sans mt-1">
-          Maîtrisez les astuces de génie des mathématiciens d'Oxford tout en perfectionnant vos nombres et opérations en anglais.
-        </p>
-
-        {/* Stats bar */}
-        <div className="mt-4 pt-3 border-t border-[#232a3a] flex items-center justify-around text-xs font-mono">
-          <span className="text-[#f2ca50] font-bold">Score : {score} pts</span>
-          <span className="text-amber-400">🔥 Série : {streak} d'affilée</span>
-          <span className="text-[#38bdf8] flex items-center gap-1">
-            <span className="material-symbols-outlined text-[14px]">timer</span>
-            <span>{timeLeft}s</span>
-          </span>
-        </div>
-      </div>
-
-      {activeTab === 'cheatsheet' ? (
-        /* FICHE PÉDAGOGIQUE DES 6 ASTUCES SECRÈTES */
-        <div className="space-y-4 animate-fadeIn">
-          <div className="p-4 rounded-xl bg-[#070b14] border border-[#f2ca50]/40 space-y-3">
-            <h4 className="font-serif font-bold text-base text-[#f2ca50] flex items-center gap-2">
-              <span className="material-symbols-outlined">menu_book</span>
-              Guide Magistral du Calcul Mental Éclair
-            </h4>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="p-3 rounded-lg bg-[#0c1424] border border-[#232a3a]">
-                <strong className="text-[#ffe088] block font-mono">1. La Règle Magique du 11</strong>
-                <p className="text-[#cbd5e1] mt-0.5">
-                  Pour multiplier un nombre à 2 chiffres par 11 : additionnez les 2 chiffres et insérez la somme au milieu.
-                  <br /><em className="text-[#38bdf8]">Exemple : 35 × 11 ➔ 3 + 5 = 8 ➔ 385 !</em>
-                </p>
-              </div>
-
-              <div className="p-3 rounded-lg bg-[#0c1424] border border-[#232a3a]">
-                <strong className="text-[#ffe088] block font-mono">2. Le Carré des Nombres en 5</strong>
-                <p className="text-[#cbd5e1] mt-0.5">
-                  Multipliez le premier chiffre par (lui-même + 1) et collez 25 à la fin.
-                  <br /><em className="text-[#38bdf8]">Exemple : 25² ➔ 2 × 3 = 6 ➔ 625 !</em>
-                </p>
-              </div>
-
-              <div className="p-3 rounded-lg bg-[#0c1424] border border-[#232a3a]">
-                <strong className="text-[#ffe088] block font-mono">3. Complément Instantané à 100</strong>
-                <p className="text-[#cbd5e1] mt-0.5">
-                  Faites 9 moins le premier chiffre pour les dizaines, et 10 moins le second pour les unités.
-                  <br /><em className="text-[#38bdf8]">Exemple : 100 - 37 ➔ 9-3=6 et 10-7=3 ➔ 63 !</em>
-                </p>
-              </div>
-
-              <div className="p-3 rounded-lg bg-[#0c1424] border border-[#232a3a]">
-                <strong className="text-[#ffe088] block font-mono">4. Doubler et Diviser par Deux</strong>
-                <p className="text-[#cbd5e1] mt-0.5">
-                  Quand un facteur est difficile (ex: 25 ou 50), doublez-le et prenez la moitié de l'autre !
-                  <br /><em className="text-[#38bdf8]">Exemple : 16 × 25 ➔ 8 × 50 = 400 !</em>
-                </p>
-              </div>
-
-              <div className="p-3 rounded-lg bg-[#0c1424] border border-[#232a3a]">
-                <strong className="text-[#ffe088] block font-mono">5. Pourcentages Express (10% + Moitié)</strong>
-                <p className="text-[#cbd5e1] mt-0.5">
-                  Pour calculer 15% : calculez 10% (décalez la virgule), puis ajoutez sa moitié (5%).
-                  <br /><em className="text-[#38bdf8]">Exemple : 15% de 80 ➔ 8 + 4 = 12 !</em>
-                </p>
-              </div>
-
-              <div className="p-3 rounded-lg bg-[#0c1424] border border-[#232a3a]">
-                <strong className="text-[#ffe088] block font-mono">6. L'Arrondi Intelligent (19, 29, 99)</strong>
-                <p className="text-[#cbd5e1] mt-0.5">
-                  Multipliez par le nombre rond supérieur puis retirez la différence.
-                  <br /><em className="text-[#38bdf8]">Exemple : 19 × 7 ➔ (20 × 7) - 7 = 140 - 7 = 133 !</em>
-                </p>
-              </div>
-            </div>
-
-            <div className="text-center pt-2">
-              <button
-                type="button"
-                onClick={() => setActiveTab('play')}
-                className="px-5 py-2 rounded-xl bg-gradient-to-r from-[#f2ca50] to-[#e6b834] text-[#1e1b4b] font-bold text-xs uppercase tracking-wider shadow"
-              >
-                Mettre en pratique dans le Défi
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : (
-        /* DÉFI MATHÉMATIQUE INTERACTIF */
-        <div className="space-y-5 animate-fadeIn">
-          {/* Question Box */}
-          <div className="relative p-6 rounded-2xl bg-gradient-to-br from-[#0c1424] to-[#080d19] border-2 border-[#f2ca50]/40 shadow-xl text-center space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="px-2.5 py-0.5 rounded-full bg-[#38bdf8]/20 border border-[#38bdf8]/40 text-[#7dd3fc] text-[11px] font-mono font-bold">
-                {problem.frContext}
-              </span>
-
-              {speak && (
-                <button
-                  type="button"
-                  onClick={() => speak(problem.enAudioPhrase)}
-                  className="p-1.5 rounded-full bg-[#151f33] hover:bg-[#1e2d4a] text-[#f2ca50] transition-colors"
-                  title="Réécouter la question en anglais"
-                >
-                  <span className="material-symbols-outlined text-base">volume_up</span>
-                </button>
-              )}
-            </div>
-
-            {/* Grande Formule Mathématique */}
-            <div className="py-2">
-              <span className="font-mono font-black text-4xl sm:text-5xl text-[#f2ca50] tracking-wider drop-shadow-[0_2px_12px_rgba(242,202,80,0.3)]">
-                {problem.expression} = ?
-              </span>
-            </div>
-
-            {/* Question formulée en anglais */}
-            <p className="font-serif italic text-base sm:text-lg text-slate-200">
-              "{problem.enQuestion}"
-            </p>
-          </div>
-
-          {/* Choix Multiples (4 options) */}
-          <div className="grid grid-cols-2 gap-3">
-            {problem.options.map((opt, idx) => {
-              const isSelected = selectedOption === opt;
-              const isCorrectOpt = opt === problem.correctAnswer;
-
-              let btnStyle = 'bg-[#0e172a] hover:bg-[#182337] border-2 border-[#232a3a] text-white hover:border-[#f2ca50]/60';
-              if (isAnswered) {
-                if (isCorrectOpt) {
-                  btnStyle = 'bg-emerald-950/80 border-2 border-emerald-400 text-emerald-300 shadow-[0_0_15px_rgba(52,211,153,0.3)] font-black scale-[1.02]';
-                } else if (isSelected && !isCorrectOpt) {
-                  btnStyle = 'bg-rose-950/80 border-2 border-rose-500 text-rose-300 font-bold';
-                } else {
-                  btnStyle = 'bg-[#0a0f1d] border border-slate-800 text-slate-500 opacity-50';
-                }
-              }
-
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  disabled={isAnswered}
-                  onClick={() => handleSelectOption(opt)}
-                  className={`p-4 rounded-xl font-mono text-xl sm:text-2xl font-bold transition-all shadow-md active:scale-95 cursor-pointer ${btnStyle}`}
-                >
-                  {opt}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Révélation Pédagogique de l'Astuce de Calcul Mental */}
-          {showTrickDetail && (
-            <div className={`p-4 rounded-2xl border-2 animate-fadeIn space-y-2 ${
-              isCorrect ? 'bg-emerald-950/60 border-emerald-500/70' : 'bg-rose-950/60 border-rose-500/70'
-            }`}>
-              <div className="flex items-center justify-between">
-                <span className="font-mono font-bold text-xs uppercase tracking-wider flex items-center gap-1.5 text-[#f2ca50]">
-                  <span className="material-symbols-outlined text-sm">psychology</span>
-                  {problem.trickTitle}
-                </span>
-                <span className="text-xs font-mono font-black text-white">
-                  Réponse exacte : {problem.correctAnswer}
-                </span>
-              </div>
-
-              <p className="text-xs text-slate-200 font-sans leading-relaxed">
-                💡 <strong className="text-white">L'astuce magique :</strong> {problem.trickRule}
-              </p>
-
-              <div className="pt-2 text-right">
-                <button
-                  type="button"
-                  onClick={handleNextProblem}
-                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#f2ca50] to-[#e6b834] text-[#1e1b4b] font-bold text-xs uppercase tracking-wider shadow-md transition-all active:scale-95"
-                >
-                  Question Suivante ➔
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-};
-
-
-// 3. WORD SEARCH (Mots Mêlés)
-const WordSearchGame: React.FC<{ onSuccess: () => void; onError?: () => void }> = ({ onSuccess }) => {
-  const puzzle = WORD_SEARCH_PUZZLE;
-  const [foundWords, setFoundWords] = useState<string[]>([]);
-  const safeTimeout = useSafeTimeouts();
-
-  const handleWordFound = (word: string) => {
-    if (foundWords.includes(word) || foundWords.length >= 3) return;
-    sfx.playCorrect();
-    const next = [...foundWords, word];
-    setFoundWords(next);
-    if (next.length >= 3) {
-      safeTimeout(onSuccess, 500);
-    }
-  };
-
-  return (
-    <div className="space-y-4">
-      <div className="text-center text-xs text-[#f2ca50] font-mono">
-        Clique sur un mot caché pour le valider ({foundWords.length}/3 trouvés)
-      </div>
-
-      <div className="grid grid-cols-7 gap-1 max-w-[280px] mx-auto bg-[#0c1322] p-2.5 rounded-2xl border border-[#232a3a]">
-        {puzzle.grid.map((row, rIdx) =>
-          row.map((char, cIdx) => (
-            <div
-              key={`${rIdx}-${cIdx}`}
-              className="w-8 h-8 rounded-lg bg-[#191f2f] flex items-center justify-center font-mono font-bold text-xs text-white"
-            >
-              {char}
-            </div>
-          ))
-        )}
-      </div>
-
-      {/* Word bank buttons */}
-      <div className="flex flex-wrap gap-2 justify-center">
-        {puzzle.words.slice(0, 4).map((w) => {
-          const isFound = foundWords.includes(w.word);
-          return (
-            <button
-              key={w.word}
-              type="button"
-              disabled={isFound}
-              onClick={() => handleWordFound(w.word)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-mono font-bold transition-all ${
-                isFound
-                  ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 line-through'
-                  : 'bg-[#191f2f] hover:bg-[#232a3a] border border-[#232a3a] text-amber-300'
-              }`}
-            >
-              {w.word} ({w.fr})
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-};
+// Les moteurs #3 (WordSearchGame) et #21 (SpeedMentalMathGame) sont importés depuis ./ArcadeMiniGameEngines.
 
 // 4. VERB MASTER (Mini-Jeu n°4 - Association Verbes Éclair • 3 Niveaux • 12 Mots par question)
 interface VerbMasterGameProps {
@@ -4622,841 +4701,4 @@ const AstroHangmanGame: React.FC<AstroHangmanGameProps> = ({ onSuccess, onError,
   );
 };
 
-// 6. SENTENCE BUILDER (Duolingo Style)
-const SentenceBuilderGame: React.FC<{ onSuccess: () => void; onError: () => void; speak: (text: string) => void }> = ({
-  onSuccess,
-  onError,
-  speak
-}) => {
-  const item = SENTENCE_BUILDER_ITEMS[0];
-  const [selectedTokens, setSelectedTokens] = useState<string[]>([]);
-  const [poolTokens, setPoolTokens] = useState<string[]>([
-    'music', 'She', 'every', 'day.', 'listens', 'to'
-  ]);
-  const [isDone, setIsDone] = useState(false);
-  const safeTimeout = useSafeTimeouts();
-
-  const handleAddToken = (token: string, idx: number) => {
-    if (isDone) return;
-    sfx.playPop();
-    setSelectedTokens([...selectedTokens, token]);
-    const nextPool = [...poolTokens];
-    nextPool.splice(idx, 1);
-    setPoolTokens(nextPool);
-  };
-
-  const handleRemoveToken = (token: string, idx: number) => {
-    if (isDone) return;
-    sfx.playPop();
-    const nextSelected = [...selectedTokens];
-    nextSelected.splice(idx, 1);
-    setSelectedTokens(nextSelected);
-    setPoolTokens([...poolTokens, token]);
-  };
-
-  const handleValidate = () => {
-    if (isDone) return;
-    const constructed = selectedTokens.join(' ');
-    const target = item.targetTokens.join(' ');
-    if (constructed === target) {
-      setIsDone(true);
-      sfx.playCorrect();
-      speak(constructed);
-      safeTimeout(onSuccess, 500);
-    } else {
-      onError();
-    }
-  };
-
-  return (
-    <div className="space-y-4">
-      <div className="p-3.5 bg-[#0c1322] rounded-2xl border border-green-500/20 text-center">
-        <span className="text-[10px] text-green-400 font-mono uppercase block">TRADUIS CETTE PHRASE</span>
-        <p className="font-serif font-bold text-base text-white mt-1">{item.french}</p>
-      </div>
-
-      {/* Assembly Area */}
-      <div className="min-h-[64px] p-3.5 rounded-2xl bg-[#191f2f]/80 border-2 border-dashed border-[#232a3a] flex flex-wrap gap-2.5 items-center">
-        {selectedTokens.length === 0 ? (
-          <span className="text-sm text-[#99907c] italic">Clique sur les blocs ci-dessous pour assembler la phrase...</span>
-        ) : (
-          selectedTokens.map((tok, idx) => (
-            <button
-              key={idx}
-              type="button"
-              onClick={() => handleRemoveToken(tok, idx)}
-              className="px-4 py-2 rounded-xl bg-[#f2ca50] text-[#3c2f00] font-bold text-base sm:text-lg shadow-md transition-all active:scale-95"
-            >
-              {tok}
-            </button>
-          ))
-        )}
-      </div>
-
-      {/* Word Pool */}
-      <div className="flex flex-wrap gap-2.5 justify-center">
-        {poolTokens.map((tok, idx) => (
-          <button
-            key={idx}
-            type="button"
-            onClick={() => handleAddToken(tok, idx)}
-            className="px-4 py-2 rounded-xl bg-[#191f2f] hover:bg-[#232a3a] border border-[#232a3a] text-white font-bold text-sm sm:text-base transition-all active:scale-95 shadow cursor-pointer"
-          >
-            {tok}
-          </button>
-        ))}
-      </div>
-
-      <button
-        type="button"
-        disabled={selectedTokens.length === 0}
-        onClick={handleValidate}
-        className="w-full py-3.5 rounded-2xl bg-[#f2ca50] hover:bg-[#ffe088] text-[#3c2f00] font-black text-sm uppercase tracking-wider shadow-md cursor-pointer transition-all disabled:opacity-50"
-      >
-        Valider la phrase
-      </button>
-    </div>
-  );
-};
-
-// 7. AUDIO BLITZ
-const AudioBlitzGame: React.FC<{ onSuccess: () => void; onError: () => void; speak: (text: string) => void }> = ({
-  onSuccess,
-  onError,
-  speak
-}) => {
-  const item = useMemo(() => {
-    const raw = AUDIO_BLITZ_ITEMS[Math.floor(Math.random() * AUDIO_BLITZ_ITEMS.length)] || AUDIO_BLITZ_ITEMS[0];
-    const tagged = raw.options.map((text, i) => ({ text, isCorrect: i === raw.correctIndex }));
-    for (let i = tagged.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [tagged[i], tagged[j]] = [tagged[j], tagged[i]];
-    }
-    return {
-      audioText: raw.audioText,
-      options: tagged.map((o) => o.text),
-      correctIndex: Math.max(0, tagged.findIndex((o) => o.isCorrect))
-    };
-  }, []);
-  const safeTimeout = useSafeTimeouts();
-  const [isDone, setIsDone] = useState(false);
-
-  useEffect(() => {
-    speak(item.audioText);
-  }, []);
-
-  const handleChoice = (idx: number) => {
-    if (isDone) return;
-    sfx.playPop();
-    if (idx === item.correctIndex) {
-      setIsDone(true);
-      sfx.playCorrect();
-      safeTimeout(onSuccess, 400);
-    } else {
-      onError();
-    }
-  };
-
-  return (
-    <div className="space-y-4 text-center">
-      <div className="p-4 bg-[#0c1322] rounded-2xl border border-purple-500/20">
-        <button
-          type="button"
-          onClick={() => speak(item.audioText)}
-          className="w-16 h-16 rounded-full bg-purple-600 hover:bg-purple-500 text-white flex items-center justify-center mx-auto shadow-lg shadow-purple-600/40 transition-transform active:scale-90"
-        >
-          <span className="material-symbols-outlined text-3xl">volume_up</span>
-        </button>
-        <span className="text-[11px] text-[#f2ca50] font-mono mt-2 block">
-          Clique pour réécouter la phrase
-        </span>
-      </div>
-
-      <div className="space-y-2.5">
-        {item.options.map((opt, idx) => (
-          <button
-            key={idx}
-            type="button"
-            onClick={() => handleChoice(idx)}
-            className="w-full p-4 rounded-xl bg-[#191f2f] hover:bg-[#232a3a] border border-[#232a3a] text-base font-semibold text-white text-left transition-all active:scale-98"
-          >
-            {opt}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-};
-
-// 8. SYNONYM & ANTONYM CLASH
-const AntonymSynonymGame: React.FC<{ onSuccess: () => void; onError: () => void }> = ({ onSuccess, onError }) => {
-  const item = ANTONYM_SYNONYM_ITEMS[0];
-  const safeTimeout = useSafeTimeouts();
-  const [isDone, setIsDone] = useState(false);
-
-  const handlePick = (choice: string) => {
-    if (isDone) return;
-    sfx.playPop();
-    if (choice === item.correct) {
-      setIsDone(true);
-      sfx.playCorrect();
-      safeTimeout(onSuccess, 400);
-    } else {
-      onError();
-    }
-  };
-
-  return (
-    <div className="space-y-4 text-center">
-      <div className="p-4 bg-[#0c1322] rounded-2xl border border-blue-500/30">
-        <span className="px-3 py-1 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/40 text-[10px] font-mono font-bold uppercase">
-          TROUVE LE {item.type}
-        </span>
-        <h4 className="font-serif font-black text-3xl text-white mt-3">
-          "{item.target}"
-        </h4>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        {item.options.map((opt) => (
-          <button
-            key={opt}
-            type="button"
-            onClick={() => handlePick(opt)}
-            className="py-4 px-3 rounded-xl bg-[#191f2f] hover:bg-[#232a3a] border border-[#232a3a] text-base sm:text-lg font-bold text-white transition-all active:scale-95"
-          >
-            {opt}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-};
-
-// 9. ODD ONE OUT (Trouve l'Intrus)
-const OddOneOutGame: React.FC<{ onSuccess: () => void; onError: () => void }> = ({ onSuccess, onError }) => {
-  const item = ODD_ONE_OUT_ITEMS[0];
-  const safeTimeout = useSafeTimeouts();
-  const [isDone, setIsDone] = useState(false);
-
-  const handleChoice = (word: string) => {
-    if (isDone) return;
-    sfx.playPop();
-    if (word === item.odd) {
-      setIsDone(true);
-      sfx.playCorrect();
-      safeTimeout(onSuccess, 500);
-    } else {
-      onError();
-    }
-  };
-
-  return (
-    <div className="space-y-4 text-center">
-      <div className="p-3 bg-[#0c1322] rounded-xl border border-teal-500/20">
-        <p className="text-sm text-[#dce2f8]">
-          Trouve le mot qui n'appartient pas à la même catégorie sémantique :
-        </p>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        {item.words.map((w) => (
-          <button
-            key={w}
-            type="button"
-            onClick={() => handleChoice(w)}
-            className="py-4 px-3 rounded-2xl bg-[#191f2f] hover:bg-[#232a3a] border border-[#232a3a] text-base sm:text-lg font-bold text-white shadow transition-all active:scale-95"
-          >
-            {w}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-};
-
-// 10. FILL THE BLANK
-const FillTheBlankGame: React.FC<{ onSuccess: () => void; onError: () => void }> = ({ onSuccess, onError }) => {
-  const item = FILL_THE_BLANK_ITEMS[0];
-  const safeTimeout = useSafeTimeouts();
-  const [isDone, setIsDone] = useState(false);
-
-  const handleChoice = (opt: string) => {
-    if (isDone) return;
-    sfx.playPop();
-    if (opt === item.correct) {
-      setIsDone(true);
-      sfx.playCorrect();
-      safeTimeout(onSuccess, 400);
-    } else {
-      onError();
-    }
-  };
-
-  return (
-    <div className="space-y-4 text-center">
-      <div className="p-4 bg-[#0c1322] rounded-2xl border border-orange-500/30">
-        <span className="text-[10px] text-orange-400 font-mono block">COMPLÈTE LA PHRASE</span>
-        <p className="font-serif font-bold text-xl text-white mt-2">
-          {item.sentence}
-        </p>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        {item.options.map((opt) => (
-          <button
-            key={opt}
-            type="button"
-            onClick={() => handleChoice(opt)}
-            className="py-3.5 rounded-xl bg-[#191f2f] hover:bg-[#232a3a] border border-[#232a3a] font-bold text-base sm:text-lg text-white transition-all active:scale-95"
-          >
-            {opt}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-};
-
-// 11. TRUE OR FALSE
-const TrueOrFalseGame: React.FC<{ onSuccess: () => void; onError: () => void }> = ({ onSuccess, onError }) => {
-  const item = TRUE_OR_FALSE_ITEMS[0];
-  const safeTimeout = useSafeTimeouts();
-  const [isDone, setIsDone] = useState(false);
-
-  const handleAnswer = (choice: boolean) => {
-    if (isDone) return;
-    sfx.playPop();
-    if (choice === item.isTrue) {
-      setIsDone(true);
-      sfx.playCorrect();
-      safeTimeout(onSuccess, 400);
-    } else {
-      onError();
-    }
-  };
-
-  return (
-    <div className="space-y-5 text-center">
-      <div className="p-5 bg-[#0c1322] rounded-2xl border border-emerald-500/30">
-        <span className="text-[10px] text-emerald-400 font-mono block mb-2">VRAI OU FAUX ?</span>
-        <p className="font-serif text-base text-white leading-relaxed">
-          {item.statement}
-        </p>
-      </div>
-
-      <div className="grid grid-cols-2 gap-4">
-        <button
-          type="button"
-          onClick={() => handleAnswer(true)}
-          className="py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm uppercase tracking-wider shadow-lg transition-transform active:scale-95"
-        >
-          ✓ Vrai
-        </button>
-        <button
-          type="button"
-          onClick={() => handleAnswer(false)}
-          className="py-3.5 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-black text-sm uppercase tracking-wider shadow-lg transition-transform active:scale-95"
-        >
-          ✗ Faux
-        </button>
-      </div>
-    </div>
-  );
-};
-
-// 12. MEMORY PAIRS
-const MemoryPairsGame: React.FC<{ onSuccess: () => void; onError: () => void }> = ({ onSuccess, onError }) => {
-  const safeTimeout = useSafeTimeouts();
-  const [cards] = useState(() => {
-    const base = [
-      { id: '1-en', text: 'Sun', matchId: '1' },
-      { id: '2-en', text: 'Moon', matchId: '2' },
-      { id: '1-fr', text: 'Soleil', matchId: '1' },
-      { id: '2-fr', text: 'Lune', matchId: '2' },
-      { id: '3-en', text: 'Star', matchId: '3' },
-      { id: '3-fr', text: 'Étoile', matchId: '3' }
-    ];
-    for (let i = base.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [base[i], base[j]] = [base[j], base[i]];
-    }
-    return base;
-  });
-
-  const [flipped, setFlipped] = useState<number[]>([]);
-  const [matchedPairs, setMatchedPairs] = useState<string[]>([]);
-
-  const handleCardClick = (idx: number) => {
-    if (matchedPairs.includes(cards[idx].matchId) || flipped.includes(idx) || flipped.length === 2) return;
-    sfx.playPop();
-    const nextFlipped = [...flipped, idx];
-    setFlipped(nextFlipped);
-
-    if (nextFlipped.length === 2) {
-      const card1 = cards[nextFlipped[0]];
-      const card2 = cards[nextFlipped[1]];
-      if (card1.matchId === card2.matchId) {
-        sfx.playCorrect();
-        const nextMatched = [...matchedPairs, card1.matchId];
-        setMatchedPairs(nextMatched);
-        setFlipped([]);
-        if (nextMatched.length === 3) {
-          safeTimeout(onSuccess, 500);
-        }
-      } else {
-        onError();
-        safeTimeout(() => setFlipped([]), 800);
-      }
-    }
-  };
-
-  return (
-    <div className="space-y-4 text-center">
-      <span className="text-xs text-[#f2ca50] font-mono">
-        Retrouve les 3 paires cachées
-      </span>
-      <div className="grid grid-cols-3 gap-2.5 max-w-xs mx-auto">
-        {cards.map((card, idx) => {
-          const isFlipped = flipped.includes(idx) || matchedPairs.includes(card.matchId);
-          return (
-            <button
-              key={card.id}
-              type="button"
-              onClick={() => handleCardClick(idx)}
-              className={`h-22 rounded-2xl font-bold text-sm sm:text-base flex items-center justify-center p-2 transition-all duration-300 ${
-                isFlipped
-                  ? 'bg-[#f2ca50] text-[#3c2f00] shadow-md scale-102'
-                  : 'bg-[#191f2f] border border-[#232a3a] text-amber-500/40 hover:bg-[#232a3a]'
-              }`}
-            >
-              {isFlipped ? card.text : '❓'}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-};
-
-// 13. BEAT THE CLOCK (60s Chrono)
-const BeatTheClockGame: React.FC<{ onSuccess: () => void; onError: () => void }> = ({ onSuccess, onError }) => {
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [score, setScore] = useState(0);
-  const [timeLeft, setTimeLeft] = useState(30);
-  const [isFinished, setIsFinished] = useState(false);
-  const safeTimeout = useSafeTimeouts();
-  const onErrorRef = useRef(onError);
-  onErrorRef.current = onError;
-
-  useEffect(() => {
-    if (isFinished) return;
-    const timer = setInterval(() => {
-      setTimeLeft((prev) => Math.max(0, prev - 1));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [isFinished]);
-
-  useEffect(() => {
-    if (!isFinished && timeLeft === 0) {
-      setIsFinished(true);
-      sfx.playWrong();
-      onErrorRef.current();
-    }
-  }, [timeLeft, isFinished]);
-
-  const current = BEAT_THE_CLOCK_WORDS[currentIndex % BEAT_THE_CLOCK_WORDS.length];
-
-  const handleChoice = (opt: string) => {
-    if (isFinished) return;
-    sfx.playPop();
-    if (opt === current.correct) {
-      sfx.playCorrect();
-      const nextScore = score + 1;
-      setScore(nextScore);
-      setCurrentIndex((i) => i + 1);
-      if (nextScore >= 5) {
-        setIsFinished(true);
-        safeTimeout(onSuccess, 300);
-      }
-    } else {
-      onError();
-    }
-  };
-
-  return (
-    <div className="space-y-4 text-center">
-      <div className="flex items-center justify-between px-2 text-xs font-mono font-bold">
-        <span className="text-rose-400">⏱️ {timeLeft}s restantes</span>
-        <span className="text-emerald-400">Score: {score}/5</span>
-      </div>
-
-      <div className="p-4 bg-[#0c1322] rounded-2xl border border-red-500/30">
-        <span className="text-[10px] text-[#99907c] font-mono block">TRADUIS VITE</span>
-        <h4 className="font-serif font-black text-3xl text-white mt-1">{current.en}</h4>
-      </div>
-
-      <div className="grid grid-cols-3 gap-2.5">
-        {current.options.map((opt) => (
-          <button
-            key={opt}
-            type="button"
-            onClick={() => handleChoice(opt)}
-            className="py-3.5 px-2 rounded-xl bg-[#191f2f] hover:bg-[#232a3a] border border-[#232a3a] text-sm sm:text-base font-bold text-white transition-all active:scale-95"
-          >
-            {opt}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-};
-
-// 14. WORD SNAKE
-const WordSnakeGame: React.FC<{ onSuccess: () => void; onError: () => void }> = ({ onSuccess, onError }) => {
-  const item = WORD_SNAKE_CHAINS[0];
-  const safeTimeout = useSafeTimeouts();
-  const [isDone, setIsDone] = useState(false);
-
-  const handleChoice = (word: string) => {
-    if (isDone) return;
-    sfx.playPop();
-    if (word === item.correct) {
-      setIsDone(true);
-      sfx.playCorrect();
-      safeTimeout(onSuccess, 400);
-    } else {
-      onError();
-    }
-  };
-
-  return (
-    <div className="space-y-4 text-center">
-      <div className="p-4 bg-[#0c1322] rounded-2xl border border-lime-500/30">
-        <span className="text-[10px] text-lime-400 font-mono block">MOT PRÉCÉDENT</span>
-        <h4 className="font-serif font-black text-2xl text-white mt-1">
-          {item.current.slice(0, -1)}
-          <span className="text-[#f2ca50] underline font-extrabold">{item.lastLetter}</span>
-        </h4>
-        <p className="text-xs text-[#99907c] mt-1">
-          Trouve le mot qui commence par <strong>"{item.lastLetter}"</strong> !
-        </p>
-      </div>
-
-      <div className="grid grid-cols-3 gap-2.5">
-        {item.options.map((opt) => (
-          <button
-            key={opt}
-            type="button"
-            onClick={() => handleChoice(opt)}
-            className="py-3.5 px-2 rounded-xl bg-[#191f2f] hover:bg-[#232a3a] border border-[#232a3a] text-sm sm:text-base font-mono font-bold text-white transition-all active:scale-95"
-          >
-            {opt}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-};
-
-// 15. RIDDLE SOLVER
-const RiddleSolverGame: React.FC<{ onSuccess: () => void; onError: () => void }> = ({ onSuccess, onError }) => {
-  const item = RIDDLE_ITEMS[0];
-  const safeTimeout = useSafeTimeouts();
-  const [isDone, setIsDone] = useState(false);
-
-  const handleChoice = (opt: string) => {
-    if (isDone) return;
-    sfx.playPop();
-    if (opt === item.correct) {
-      setIsDone(true);
-      sfx.playCorrect();
-      safeTimeout(onSuccess, 400);
-    } else {
-      onError();
-    }
-  };
-
-  return (
-    <div className="space-y-4 text-center">
-      <div className="p-4 bg-[#0c1322] rounded-2xl border border-yellow-500/30">
-        <span className="text-[10px] text-yellow-400 font-mono block mb-1">ÉNIGME MYSTÈRE</span>
-        <p className="font-serif text-base sm:text-lg text-white leading-relaxed italic">
-          "{item.riddle}"
-        </p>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        {item.options.map((opt) => (
-          <button
-            key={opt}
-            type="button"
-            onClick={() => handleChoice(opt)}
-            className="py-3.5 px-3 rounded-xl bg-[#191f2f] hover:bg-[#232a3a] border border-[#232a3a] text-sm sm:text-base font-bold text-white transition-all active:scale-95"
-          >
-            {opt}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-};
-
-// 16. TONE DETECTOR
-const ToneDetectorGame: React.FC<{ onSuccess: () => void; onError: () => void }> = ({ onSuccess, onError }) => {
-  const item = TONE_DETECTOR_ITEMS[0];
-  const safeTimeout = useSafeTimeouts();
-  const [isDone, setIsDone] = useState(false);
-
-  const handleChoice = (choice: string) => {
-    if (isDone) return;
-    sfx.playPop();
-    if (choice === item.correct) {
-      setIsDone(true);
-      sfx.playCorrect();
-      safeTimeout(onSuccess, 400);
-    } else {
-      onError();
-    }
-  };
-
-  return (
-    <div className="space-y-4 text-center">
-      <div className="p-4 bg-[#0c1322] rounded-2xl border border-pink-500/30">
-        <span className="text-[10px] text-pink-400 font-mono block mb-1">ANALYSE DU TON</span>
-        <p className="font-serif text-base text-white italic leading-relaxed">
-          {item.quote}
-        </p>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        {item.options.map((opt) => (
-          <button
-            key={opt}
-            type="button"
-            onClick={() => handleChoice(opt)}
-            className="py-3.5 px-3 rounded-xl bg-[#191f2f] hover:bg-[#232a3a] border border-[#232a3a] text-sm sm:text-base font-bold text-white transition-all active:scale-95"
-          >
-            {opt}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-};
-
-// 17. UK VS US MATCH
-const UkVsUsGame: React.FC<{ onSuccess: () => void; onError: () => void }> = ({ onSuccess, onError }) => {
-  const item = UK_VS_US_ITEMS[0];
-  const safeTimeout = useSafeTimeouts();
-  const [isDone, setIsDone] = useState(false);
-
-  const handleChoice = (opt: string) => {
-    if (isDone) return;
-    sfx.playPop();
-    if (opt === item.correct) {
-      setIsDone(true);
-      sfx.playCorrect();
-      safeTimeout(onSuccess, 400);
-    } else {
-      onError();
-    }
-  };
-
-  return (
-    <div className="space-y-4 text-center">
-      <div className="p-4 bg-[#0c1322] rounded-2xl border border-sky-500/30">
-        <span className="text-[10px] text-sky-400 font-mono block">ROYAUME-UNI</span>
-        <h4 className="font-serif font-black text-2xl text-white mt-1">{item.uk}</h4>
-        <span className="text-xs text-[#99907c] mt-1 block">Quel est l'équivalent américain ?</span>
-      </div>
-
-      <div className="grid grid-cols-3 gap-2.5">
-        {item.options.map((opt) => (
-          <button
-            key={opt}
-            type="button"
-            onClick={() => handleChoice(opt)}
-            className="py-3.5 px-2 rounded-xl bg-[#191f2f] hover:bg-[#232a3a] border border-[#232a3a] text-sm sm:text-base font-bold text-white transition-all active:scale-95"
-          >
-            {opt}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-};
-
-// 18. IDIOM HUNTER
-const IdiomHunterGame: React.FC<{ onSuccess: () => void; onError: () => void }> = ({ onSuccess, onError }) => {
-  const item = IDIOM_HUNTER_ITEMS[0];
-  const safeTimeout = useSafeTimeouts();
-  const [isDone, setIsDone] = useState(false);
-
-  const handleChoice = (opt: string) => {
-    if (isDone) return;
-    sfx.playPop();
-    if (opt === item.correct) {
-      setIsDone(true);
-      sfx.playCorrect();
-      safeTimeout(onSuccess, 400);
-    } else {
-      onError();
-    }
-  };
-
-  return (
-    <div className="space-y-4 text-center">
-      <div className="p-4 bg-[#0c1322] rounded-2xl border border-amber-600/30">
-        <span className="text-[10px] text-amber-400 font-mono block">EXPRESSION IDIOMATIQUE</span>
-        <h4 className="font-serif font-black text-2xl text-white mt-1">"{item.idiom}"</h4>
-        <p className="text-xs text-[#99907c] mt-1 italic">Exemple : {item.example}</p>
-      </div>
-
-      <div className="space-y-2.5">
-        {item.options.map((opt) => (
-          <button
-            key={opt}
-            type="button"
-            onClick={() => handleChoice(opt)}
-            className="w-full p-4 rounded-xl bg-[#191f2f] hover:bg-[#232a3a] border border-[#232a3a] text-sm sm:text-base font-bold text-white text-left transition-all active:scale-98"
-          >
-            {opt}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-};
-
-// 19. SPELLING BEE
-const SpellingBeeGame: React.FC<{ onSuccess: () => void; onError: () => void; speak: (text: string) => void }> = ({
-  onSuccess,
-  onError,
-  speak
-}) => {
-  const item = SPELLING_BEE_ITEMS[0]; // BEAUTIFUL
-  const [typed, setTyped] = useState('');
-  const [isDone, setIsDone] = useState(false);
-  const safeTimeout = useSafeTimeouts();
-
-  useEffect(() => {
-    speak(item.word);
-  }, []);
-
-  const handleValidate = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (isDone) return;
-    if (typed.trim().toUpperCase() === item.word) {
-      setIsDone(true);
-      sfx.playCorrect();
-      safeTimeout(onSuccess, 400);
-    } else {
-      onError();
-    }
-  };
-
-  return (
-    <form onSubmit={handleValidate} className="space-y-4 text-center">
-      <div className="p-4 bg-[#0c1322] rounded-2xl border border-emerald-600/30">
-        <button
-          type="button"
-          onClick={() => speak(item.word)}
-          className="w-14 h-14 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center mx-auto shadow-lg shadow-emerald-600/40 transition-transform active:scale-90"
-        >
-          <span className="material-symbols-outlined text-2xl">volume_up</span>
-        </button>
-        <span className="text-xs text-emerald-400 font-mono mt-2 block">
-          Écoute le mot ({item.phonetic})
-        </span>
-        <p className="text-xs text-[#99907c] mt-0.5">Indice : {item.clue}</p>
-      </div>
-
-      <div className="space-y-2">
-        <input
-          type="text"
-          value={typed}
-          onChange={(e) => setTyped(e.target.value.toUpperCase())}
-          placeholder="Tape l'orthographe exacte..."
-          className="w-full px-4 py-3.5 rounded-xl bg-[#191f2f] border border-[#232a3a] text-center font-mono font-black text-xl sm:text-2xl text-white tracking-widest focus:outline-none focus:border-[#f2ca50]"
-          autoFocus
-        />
-        <button
-          type="submit"
-          className="w-full py-3.5 rounded-xl bg-[#f2ca50] hover:bg-[#ffe088] text-[#3c2f00] font-black text-sm uppercase tracking-wider shadow-md"
-        >
-          Vérifier l'orthographe
-        </button>
-      </div>
-    </form>
-  );
-};
-
-// 20. DUOLINGO BOSS BATTLE
-const BossBattleGame: React.FC<{ onSuccess: () => void; onError: () => void }> = ({ onSuccess, onError }) => {
-  const [currentRound, setCurrentRound] = useState(0);
-  const [bossHp, setBossHp] = useState(100);
-  const [isDone, setIsDone] = useState(false);
-  const safeTimeout = useSafeTimeouts();
-
-  const round = BOSS_BATTLE_ROUNDS[currentRound];
-
-  const handleChoice = (opt: string) => {
-    if (isDone) return;
-    sfx.playPop();
-    if (opt === round.correct) {
-      sfx.playCorrect();
-      const newHp = Math.max(0, bossHp - round.damage);
-      setBossHp(newHp);
-
-      if (currentRound + 1 >= BOSS_BATTLE_ROUNDS.length || newHp <= 0) {
-        setIsDone(true);
-        safeTimeout(onSuccess, 500);
-      } else {
-        setCurrentRound((r) => r + 1);
-      }
-    } else {
-      onError();
-    }
-  };
-
-  return (
-    <div className="space-y-4 text-center">
-      {/* Boss Health Bar */}
-      <div className="p-3 bg-[#0c1322] rounded-2xl border border-yellow-500/40">
-        <div className="flex items-center justify-between text-xs font-mono font-bold mb-1">
-          <span className="text-yellow-400">👑 GARDIEN SUPRÊME</span>
-          <span className="text-rose-400 font-mono">{bossHp} / 100 HP</span>
-        </div>
-        <div className="w-full h-3 bg-gray-800 rounded-full overflow-hidden">
-          <div
-            className="h-full bg-gradient-to-r from-yellow-500 to-rose-500 transition-all duration-300"
-            style={{ width: `${bossHp}%` }}
-          />
-        </div>
-      </div>
-
-      <div className="p-4 bg-[#191f2f] rounded-2xl border border-white/5">
-        <span className="text-[10px] text-[#f2ca50] font-mono block">
-          ROUND {currentRound + 1} / {BOSS_BATTLE_ROUNDS.length}
-        </span>
-        <h4 className="font-serif font-bold text-base sm:text-lg text-white mt-1">
-          {round.prompt}
-        </h4>
-      </div>
-
-      <div className="space-y-2.5">
-        {round.options.map((opt) => (
-          <button
-            key={opt}
-            type="button"
-            onClick={() => handleChoice(opt)}
-            className="w-full p-4 rounded-xl bg-[#191f2f] hover:bg-[#232a3a] border border-[#232a3a] text-sm sm:text-base font-bold text-white text-left transition-all active:scale-98"
-          >
-            {opt}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-};
+// Les moteurs #6 à #20 (SentenceBuilderGame à BossBattleGame) sont fournis par ./ArcadeMiniGameEngines.
