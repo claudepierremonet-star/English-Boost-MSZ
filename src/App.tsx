@@ -122,6 +122,9 @@ const SmartMemoryHubModal = lazy(() =>
 const LiveTranslationModal = lazy(() =>
   import('./components/LiveTranslationModal').then((m) => ({ default: m.LiveTranslationModal }))
 );
+const DocumentAnalyzerModal = lazy(() =>
+  import('./components/DocumentAnalyzerModal').then((m) => ({ default: m.DocumentAnalyzerModal }))
+);
 
 const LazyViewFallback: React.FC = () => (
   <div
@@ -227,6 +230,7 @@ export default function App() {
   const [isGrammarBattleOpen, setIsGrammarBattleOpen] = useState<boolean>(false);
   const [isPlacementModalOpen, setIsPlacementModalOpen] = useState<boolean>(false);
   const [isLiveTranslationOpen, setIsLiveTranslationOpen] = useState<boolean>(false);
+  const [isDocumentAnalyzerOpen, setIsDocumentAnalyzerOpen] = useState<boolean>(false);
   const [isGmpQuotaExceeded, setIsGmpQuotaExceeded] = useState<boolean>(false);
 
   useEffect(() => {
@@ -1446,6 +1450,11 @@ export default function App() {
                       handleChallengeComplete(xp);
                       setUser(getLocalUserProfile());
                     }}
+                    onOpenDocumentAnalyzer={() => setIsDocumentAnalyzerOpen(true)}
+                    onDocumentAnalysisXp={(xp) => {
+                      handleChallengeComplete(xp);
+                      setUser(getLocalUserProfile());
+                    }}
                     onOpenSmartMemory={(topic) => {
                       setPendingDuelCode(null);
                       setSmartMemoryInitialTopic(topic ?? null);
@@ -1860,6 +1869,20 @@ export default function App() {
             isOpen={isLiveTranslationOpen}
             onClose={() => setIsLiveTranslationOpen(false)}
             onTurnTranslated={(xp) => {
+              handleChallengeComplete(xp);
+              setUser(getLocalUserProfile());
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* Gemini 4 Hydrogen Document & File Analyzer Modal */}
+      {isDocumentAnalyzerOpen && (
+        <Suspense fallback={null}>
+          <DocumentAnalyzerModal
+            isOpen={isDocumentAnalyzerOpen}
+            onClose={() => setIsDocumentAnalyzerOpen(false)}
+            onAnalysisCompleted={(xp) => {
               handleChallengeComplete(xp);
               setUser(getLocalUserProfile());
             }}

@@ -16,6 +16,7 @@ import {
 import { attachSmartMemoryDuelWebSocket } from './server/smartMemoryDuelServer.ts';
 import { attachLiveTranslateWebSocket } from './server/liveTranslateServer.ts';
 import { createGoogleWeatherRouter } from './server/googleWeatherRoutes.ts';
+import { registerDocumentAnalyzerRoutes } from './server/documentAnalyzerServer.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -259,7 +260,14 @@ async function generateInsightWithRetry(
 
 async function startServer(): Promise<void> {
   const app = express();
-  app.use(express.json({ limit: '32kb' }));
+  const jsonStandardLimit = express.json({ limit: '32kb' });
+  const jsonDocumentLimit = express.json({ limit: '30mb' });
+  app.use((req: Request, res: Response, next) => {
+    if (req.path === '/api/gemini/analyze-document' || req.path === '/api/gemini/document-qa') {
+      return jsonDocumentLimit(req, res, next);
+    }
+    return jsonStandardLimit(req, res, next);
+  });
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });
@@ -1348,6 +1356,13 @@ Return valid JSON strictly matching the schema.`;
       const { status, message } = getHttpStatusFromError(err);
       res.status(status).json({ error: message });
     }
+  });
+
+  registerDocumentAnalyzerRoutes({
+    app,
+    workspaceRoot: __dirname,
+    createGeminiClient,
+    getHttpStatusFromError
   });
 
   // ---------------------------------------------------------------------------

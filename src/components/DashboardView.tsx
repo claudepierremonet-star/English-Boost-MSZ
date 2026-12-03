@@ -46,6 +46,7 @@ import { PhoneticMasteryWidget } from './PhoneticMasteryWidget';
 import { SmartMemoryAnalyticsSection } from './SmartMemoryAnalyticsSection';
 import { ChartSectionSkeleton } from './SkeletonLoaders';
 import { LiveTranslationStudio } from './LiveTranslationStudio';
+import { DocumentAnalyzerStudio } from './DocumentAnalyzerStudio';
 
 interface CustomTooltipProps {
   active?: boolean;
@@ -325,6 +326,8 @@ interface DashboardViewProps {
   onOpenSmartMemory?: (topic?: string) => void;
   onOpenLiveTranslation?: () => void;
   onLiveTranslationTurnXp?: (xp: number) => void;
+  onOpenDocumentAnalyzer?: () => void;
+  onDocumentAnalysisXp?: (xp: number) => void;
   liveStudioSuspended?: boolean;
 }
 
@@ -339,10 +342,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenSmartMemory,
   onOpenLiveTranslation,
   onLiveTranslationTurnXp,
+  onOpenDocumentAnalyzer,
+  onDocumentAnalysisXp,
   liveStudioSuspended = false
 }) => {
   const shouldReduceMotion = useReducedMotion();
-  const [dashboardTab, setDashboardTab] = useState<'all' | 'live-translation' | 'mastery' | 'analytics' | 'skill-analytics' | 'curriculum' | 'master-skills' | 'skills'>('all');
+  const [dashboardTab, setDashboardTab] = useState<'all' | 'live-translation' | 'docs-analyzer' | 'mastery' | 'analytics' | 'skill-analytics' | 'curriculum' | 'master-skills' | 'skills'>('all');
   const [showAdjustModal, setShowAdjustModal] = useState<boolean>(false);
   const [selectedTarget, setSelectedTarget] = useState<number>(user.stats.studyMinutesTarget || 30);
   const [chartMetric, setChartMetric] = useState<'xp' | 'score'>('xp');
@@ -373,11 +378,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [pdfExportedLabel, setPdfExportedLabel] = useState<string | null>(null);
   const dashboardNavRef = useRef<HTMLElement | null>(null);
   const liveStudioSectionRef = useRef<HTMLElement | null>(null);
+  const docAnalyzerSectionRef = useRef<HTMLElement | null>(null);
 
   const handleJumpToLiveTranslation = () => {
     setDashboardTab('live-translation');
     requestAnimationFrame(() => {
       liveStudioSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
+
+  const handleJumpToDocAnalyzer = () => {
+    setDashboardTab('docs-analyzer');
+    requestAnimationFrame(() => {
+      docAnalyzerSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   };
 
@@ -534,6 +547,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               >
                 <span className="material-symbols-outlined text-base">translate</span>
                 <span>Live Translation</span>
+              </button>
+            </MotionTooltip>
+
+            <MotionTooltip
+              title="Analyser Docs & Fichiers"
+              content="Importer et analyser PDF, Word, Excel, Slides et données avec Gemini 4 Hydrogen."
+              placement="bottom"
+            >
+              <button
+                type="button"
+                onClick={handleJumpToDocAnalyzer}
+                aria-label="Ouvrir l'analyseur de documents dans le tableau de bord"
+                className="min-h-[40px] px-4 py-2 rounded-lg luxury-btn-sapphire text-xs font-bold whitespace-nowrap shrink-0 flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38bdf8] cursor-pointer shadow-md"
+              >
+                <span className="material-symbols-outlined text-base">description</span>
+                <span>Analyser Docs</span>
               </button>
             </MotionTooltip>
 
@@ -725,6 +754,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             tooltip: "Interprète vocal temps réel Français ⇄ Chinois et Français ⇄ Anglais avec réécoute 24kHz."
           },
           {
+            id: 'docs-analyzer' as const,
+            label: 'Analyser Docs',
+            icon: 'description',
+            tooltip: "Analyse IA de documents PDF, Word, Excel, Slides, extraction structurée et Q&A sourcé."
+          },
+          {
             id: 'mastery' as const,
             label: 'Objectifs & Maîtrise',
             icon: 'verified',
@@ -810,6 +845,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 active={!liveStudioSuspended}
                 onExpandModal={onOpenLiveTranslation}
                 onTurnTranslated={onLiveTranslationTurnXp}
+              />
+            </motion.section>
+          )}
+          {(dashboardTab === 'all' || dashboardTab === 'docs-analyzer') && (
+            <motion.section
+              ref={docAnalyzerSectionRef}
+              aria-label="Analyseur de Documents PDF, Word, Excel et Slides"
+              variants={dashboardCardVariants}
+              initial="hidden"
+              animate="show"
+              className="w-full scroll-mt-24"
+            >
+              <DocumentAnalyzerStudio
+                variant="dashboard"
+                onExpandModal={onOpenDocumentAnalyzer}
+                onAnalysisCompleted={onDocumentAnalysisXp}
               />
             </motion.section>
           )}
