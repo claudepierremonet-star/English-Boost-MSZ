@@ -127,12 +127,21 @@ export const SkillAnalyticsRadialD3: React.FC<SkillAnalyticsRadialD3Props> = ({
   }, [masterSkills, user, avgScore, scoreData]);
 
   const visibleNodes = useMemo(() => {
-    return correlationSummary.nodes.filter((node) => {
-      if (activeOnly && !node.isActive) return false;
-      if (selectedCategory !== 'all' && node.category !== selectedCategory) return false;
-      return true;
-    });
-  }, [correlationSummary.nodes, activeOnly, selectedCategory]);
+    const categoryOrder = new Map<string, number>();
+    snapshot?.categories.forEach((cat, idx) => categoryOrder.set(cat.id, idx));
+
+    return correlationSummary.nodes
+      .filter((node) => {
+        if (activeOnly && !node.isActive) return false;
+        if (selectedCategory !== 'all' && node.category !== selectedCategory) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const orderA = categoryOrder.get(a.category) ?? Number.MAX_SAFE_INTEGER;
+        const orderB = categoryOrder.get(b.category) ?? Number.MAX_SAFE_INTEGER;
+        return orderA - orderB;
+      });
+  }, [correlationSummary.nodes, snapshot?.categories, activeOnly, selectedCategory]);
 
   useEffect(() => {
     if (visibleNodes.length === 0) return;
@@ -570,9 +579,9 @@ export const SkillAnalyticsRadialD3: React.FC<SkillAnalyticsRadialD3Props> = ({
               />
 
               {/* Outer Category Sector Arcs */}
-              {d3Radial.categorySectors.map((sector) => (
+              {d3Radial.categorySectors.map((sector, sectorIdx) => (
                 <path
-                  key={sector.category}
+                  key={`${sector.category}-${sectorIdx}`}
                   d={sector.path}
                   fill="#2e3852"
                   opacity={0.75}

@@ -333,7 +333,8 @@ service cloud.firestore {
 
       // Deduplicated Smart Memory spaced repetition & recall history records
       match /smartMemoryRecords/{itemId} {
-        allow read: if isOwner(userId) && isValidId(itemId);
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
         allow create: if isOwner(userId) && isValidId(itemId) && isValidSmartMemoryPayload(request.resource.data, itemId);
         allow update: if isOwner(userId) && isValidId(itemId) && isValidSmartMemoryPayload(request.resource.data, itemId) &&
           request.resource.data.itemId == resource.data.itemId &&

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion, type Variants } from 'framer-motion';
 import type {
   UserProfile,
   ProgressChartAnnotation,
@@ -18,7 +18,13 @@ import {
 } from '../firebase/client';
 import { getLocalCompletedLessonDates } from '../services/adaptiveEngine';
 import { buildLessonCompletionTimeline } from '../utils/lessonCompletionTimeline';
+import {
+  buildLinguisticRadarProfile,
+  buildMonthlyProgressionCurveData
+} from '../utils/progressD3Analytics';
 import { LessonCompletionHeatmap } from './LessonCompletionHeatmap';
+import { MonthlyProgressionD3Chart } from './MonthlyProgressionD3Chart';
+import { LinguisticSkillsRadarD3 } from './LinguisticSkillsRadarD3';
 import { exportProgressReportPdf } from '../utils/progressPdfExporter';
 import {
   ResponsiveContainer,
@@ -42,6 +48,29 @@ interface ProgressHistorySectionProps {
 }
 
 type ChartGranularity = 'weekly' | 'daily';
+
+export const HEATMAP_CONTAINER_VARIANTS: Variants = {
+  hidden: { opacity: 0 },
+  visible: {
+    opacity: 1,
+    transition: {
+      staggerChildren: 0.022,
+      delayChildren: 0.06
+    }
+  }
+};
+
+export const HEATMAP_CELL_VARIANTS: Variants = {
+  hidden: { opacity: 0, scale: 0.72 },
+  visible: {
+    opacity: 1,
+    scale: 1,
+    transition: {
+      duration: 0.24,
+      ease: [0.16, 1, 0.3, 1]
+    }
+  }
+};
 
 const ANNOTATION_CATEGORY_META: Record<
   ChartAnnotationCategory,
@@ -196,6 +225,7 @@ export const ProgressHistorySection: React.FC<ProgressHistorySectionProps> = ({
   user,
   className = ''
 }) => {
+  const prefersReducedMotion = useReducedMotion();
   const [historyData, setHistoryData] = useState<ThirtyDayWeeklyXpResult | null>(null);
   const [attempts, setAttempts] = useState<LearningAttempt[]>([]);
   const [lessonCompletionDates, setLessonCompletionDates] = useState<Record<string, string>>(() =>
@@ -305,6 +335,16 @@ export const ProgressHistorySection: React.FC<ProgressHistorySectionProps> = ({
   const peakWeeklyXp = historyData?.peakWeeklyXp || 0;
   const peakWeekLabel = historyData?.peakWeekLabel || 'Sem. 1';
   const weeklyTrendPercent = historyData?.weeklyTrendPercent || 0;
+
+  const monthlyProgressionSummary = useMemo(
+    () => buildMonthlyProgressionCurveData(dailyPoints, lessonTimelineSummary.days),
+    [dailyPoints, lessonTimelineSummary.days]
+  );
+
+  const linguisticRadarProfile = useMemo(
+    () => buildLinguisticRadarProfile({ user, attempts }),
+    [user, attempts]
+  );
 
   // Map annotations for active granularity by pointKey
   const activeAnnotations = useMemo(
@@ -1067,15 +1107,66 @@ export const ProgressHistorySection: React.FC<ProgressHistorySectionProps> = ({
         </span>
       </div>
 
-      {/* Chronologie D3 de complétion des leçons (Heatmap 30 jours) */}
-      <LessonCompletionHeatmap
-        summary={lessonTimelineSummary}
-        loading={loading}
-        onAnnotateDay={(dateKey) => {
-          setGranularity('daily');
-          openComposerForPoint(dateKey);
-        }}
-      />
+      {/* Graphiques D3.js avancés : Courbe mensuelle & Radar de compétences linguistiques */}
+      <div className="pt-4 mt-1 border-t border-[#232a3a] flex flex-col gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-[#f2ca50]/12 border border-[#f2ca50]/30 flex items-center justify-center text-[#f2ca50] shrink-0">
+              <span className="material-symbols-outlined text-lg">hub</span>
+            </div>
+            <div>
+              <h4 className="font-serif text-base sm:text-lg font-bold text-[#dce2f8]">
+                Analytique avancée D3.js · Courbe mensuelle &amp; Radar CECRL
+              </h4>
+              <p className="text-xs text-[#d0c5af]/80">
+                Trajectoire XP cumulée sur 30 jours et profil équilibré de vos 7 compétences linguistiques
+              </p>
+            </div>
+          </div>
+          <div className="text-xs font-mono text-[#99907c] tabular-nums">
+            <span>Point fort : <strong className="text-emerald-400">{linguisticRadarProfile.strongestAxis.shortLabelFr}</strong></span>
+            <span aria-hidden="true" className="mx-2 text-[#4d4635]">·</span>
+            <span>Priorité : <strong className="text-[#f2ca50]">{linguisticRadarProfile.focusAxis.shortLabelFr}</strong></span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+          <div className="xl:col-span-7 flex flex-col [&>*]:flex-1">
+            <MonthlyProgressionD3Chart
+              summary={monthlyProgressionSummary}
+              loading={loading}
+              onAnnotateDay={(dateKey) => {
+                setGranularity('daily');
+                openComposerForPoint(dateKey);
+              }}
+            />
+          </div>
+          <div className="xl:col-span-5 flex flex-col [&>*]:flex-1">
+            <LinguisticSkillsRadarD3
+              profile={linguisticRadarProfile}
+              loading={loading}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Chronologie D3 de complétion des leçons (Heatmap 30 jours) avec apparition séquentielle Framer Motion */}
+      <motion.div
+        initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+      >
+        <LessonCompletionHeatmap
+          summary={lessonTimelineSummary}
+          loading={loading}
+          gridVariants={HEATMAP_CONTAINER_VARIANTS}
+          cellVariants={HEATMAP_CELL_VARIANTS}
+          onAnnotateDay={(dateKey) => {
+            setGranularity('daily');
+            openComposerForPoint(dateKey);
+          }}
+        />
+      </motion.div>
     </section>
   );
 };

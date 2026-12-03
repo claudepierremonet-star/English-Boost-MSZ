@@ -28,6 +28,7 @@ interface HeaderProps {
   onOpenInstallModal?: () => void;
   onOpenAuthModal?: () => void;
   onOpenAccentStudio?: () => void;
+  onOpenLiveTranslation?: () => void;
   onOpenLevelCelebration?: () => void;
   onOpenShop?: () => void;
   cityMapProgression?: CityMapProgressionState;
@@ -49,6 +50,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenInstallModal,
   onOpenAuthModal,
   onOpenAccentStudio,
+  onOpenLiveTranslation,
   onOpenLevelCelebration,
   onOpenShop,
   cityMapProgression,
@@ -311,6 +313,25 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 <span className="text-[13px]">🇺🇸</span>
                 <span className="hidden sm:inline font-mono text-[11px] font-bold">Accent US</span>
+              </button>
+            </MotionTooltip>
+          )}
+
+          {/* Live Translation Quick Studio Button */}
+          {onOpenLiveTranslation && (
+            <MotionTooltip
+              title="Live translation"
+              content="Traduction vocale simultanée en direct (FR ↔ EN & 70+ langues)."
+              placement="bottom"
+            >
+              <button
+                type="button"
+                onClick={onOpenLiveTranslation}
+                aria-label="Ouvrir Live translation"
+                className="luxury-btn-emerald inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              >
+                <span className="material-symbols-outlined text-[15px]">translate</span>
+                <span className="hidden md:inline font-mono text-[11px] font-bold">Live translation</span>
               </button>
             </MotionTooltip>
           )}

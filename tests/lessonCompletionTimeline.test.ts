@@ -255,3 +255,26 @@ test('formatHeatmapDayTooltip formats exact daily work minutes, precise date, an
   assert.equal(heavyTooltip.hoursBreakdownText, '1h 15');
   assert.match(heavyTooltip.ariaTooltipText, /75 minutes de travail/);
 });
+
+test('ProgressHistorySection and LessonCompletionHeatmap animate heatmap cells sequentially via Framer Motion', () => {
+  const heatmapSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/LessonCompletionHeatmap.tsx'),
+    'utf8'
+  );
+  const historySrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/ProgressHistorySection.tsx'),
+    'utf8'
+  );
+
+  assert.match(historySrc, /from ['"]framer-motion['"]/);
+  assert.match(historySrc, /HEATMAP_CONTAINER_VARIANTS/);
+  assert.match(historySrc, /HEATMAP_CELL_VARIANTS/);
+  assert.match(historySrc, /staggerChildren\s*:\s*0\.022/);
+  assert.match(historySrc, /gridVariants=\{HEATMAP_CONTAINER_VARIANTS\}/);
+  assert.match(historySrc, /cellVariants=\{HEATMAP_CELL_VARIANTS\}/);
+
+  assert.match(heatmapSrc, /from ['"]framer-motion['"]/);
+  assert.match(heatmapSrc, /useReducedMotion/);
+  assert.match(heatmapSrc, /<motion\.g/);
+  assert.match(heatmapSrc, /transformBox:\s*['"]fill-box['"]/);
+});

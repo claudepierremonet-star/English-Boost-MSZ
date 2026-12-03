@@ -14,6 +14,7 @@ import {
   getSkillInstructionsDetails
 } from './skills/skillsStore.ts';
 import { attachSmartMemoryDuelWebSocket } from './server/smartMemoryDuelServer.ts';
+import { attachLiveTranslateWebSocket } from './server/liveTranslateServer.ts';
 import { createGoogleWeatherRouter } from './server/googleWeatherRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -59,6 +60,30 @@ function createGeminiClient(): GoogleGenAI | null {
       }
     }
   });
+}
+
+const VALID_TTS_VOICES = new Set(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr']);
+let cachedTtsClient: GoogleGenAI | null = null;
+let cachedTtsApiKey = '';
+
+function getGeminiTtsClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+    return null;
+  }
+  if (!cachedTtsClient || cachedTtsApiKey !== apiKey) {
+    cachedTtsApiKey = apiKey;
+    cachedTtsClient = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build'
+        }
+      }
+    });
+  }
+  return cachedTtsClient;
 }
 
 function getHttpStatusFromError(err: unknown): { status: number; message: string } {
@@ -1121,6 +1146,210 @@ Return valid JSON strictly matching the schema.`;
     }
   });
 
+  app.post('/api/gemini/live-translate-coach', async (req: Request, res: Response) => {
+    const body = (req.body || {}) as {
+      sourceLanguageCode?: unknown;
+      targetLanguageCode?: unknown;
+      inputText?: unknown;
+      outputText?: unknown;
+    };
+
+    const sourceCode =
+      typeof body.sourceLanguageCode === 'string' && /^[a-zA-Z-]{2,12}$/.test(body.sourceLanguageCode.trim())
+        ? body.sourceLanguageCode.trim().toLowerCase()
+        : 'fr';
+    const targetCode =
+      typeof body.targetLanguageCode === 'string' && /^[a-zA-Z-]{2,12}$/.test(body.targetLanguageCode.trim())
+        ? body.targetLanguageCode.trim().toLowerCase()
+        : 'zh';
+    const inputText =
+      typeof body.inputText === 'string' ? body.inputText.trim().slice(0, 600) : '';
+    const outputText =
+      typeof body.outputText === 'string' ? body.outputText.trim().slice(0, 600) : '';
+
+    if (!inputText && !outputText) {
+      res.status(400).json({ error: 'Texte source ou traduit requis pour le coaching oral.' });
+      return;
+    }
+
+    const ai = createGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'Clé API Google Gemini non configurée côté serveur. Ajoutez GEMINI_API_KEY dans Settings > Secrets.'
+      });
+      return;
+    }
+
+    let activeSkillsApplied: string[] = [];
+    try {
+      const skillSelection = selectAndLoadSkillsForTask(
+        __dirname,
+        'live translation audio voix phonetique multilingue coaching accessibilite',
+        { maxResults: 6 }
+      );
+      activeSkillsApplied = skillSelection.selection.selected.map((entry) => entry.skill.title);
+    } catch {
+      activeSkillsApplied = ['Intelligence Audio & Voix', 'Accessibilité (WCAG) & i18n'];
+    }
+
+    const isChineseInvolved = sourceCode === 'zh' || targetCode === 'zh';
+
+    try {
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: [
+          `Paire linguistique orale : ${sourceCode} -> ${targetCode}.`,
+          `Parole détectée (${sourceCode}) : "${inputText || '—'}"`,
+          `Traduction produite (${targetCode}) : "${outputText || '—'}"`,
+          isChineseInvolved
+            ? 'Important : le mandarin est impliqué — fournis impérativement la transcription Pinyin complète avec les accents de tons exacts sur la phrase en chinois, ainsi qu’un conseil précis sur les tons ou le sandhi.'
+            : 'Important : fournis la transcription phonétique IPA précise de la phrase traduite, ainsi qu’un conseil d’accentuation/liaison.'
+        ].join('\n'),
+        config: {
+          systemInstruction:
+            "Tu es un interprète de conférence et coach phonétique multilingue (français, mandarin, anglais) pour English Boost MSZ. Analyse l'échange oral traduit pour aider un apprenant francophone à perfectionner sa prononciation, ses tons (Pinyin pour le chinois) ou son IPA (anglais/français), son registre et une formulation orale encore plus naturelle. Réponds strictement en JSON conforme au schéma.",
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              phoneticNotation: {
+                type: Type.STRING,
+                description:
+                  'Pinyin avec tons exacts si le chinois est cible/source, sinon transcription IPA claire.'
+              },
+              pronunciationTipFr: {
+                type: Type.STRING,
+                description:
+                  'Conseil concret en français (max 2 phrases) sur la prononciation, les tons mandarin ou la prosodie.'
+              },
+              registerAndNuanceFr: {
+                type: Type.STRING,
+                description:
+                  'Analyse brève en français du registre (courant, poli, professionnel) et d’éventuels faux-amis ou nuances culturelles.'
+              },
+              polishedAlternative: {
+                type: Type.STRING,
+                description:
+                  'Une formulation orale alternative très naturelle dans la langue cible (avec pinyin entre parenthèses si mandarin).'
+              }
+            },
+            required: [
+              'phoneticNotation',
+              'pronunciationTipFr',
+              'registerAndNuanceFr',
+              'polishedAlternative'
+            ]
+          }
+        }
+      });
+
+      const parsed = JSON.parse((response.text ?? '').trim()) as {
+        phoneticNotation?: string;
+        pronunciationTipFr?: string;
+        registerAndNuanceFr?: string;
+        polishedAlternative?: string;
+      };
+
+      res.json({
+        phoneticNotation:
+          typeof parsed.phoneticNotation === 'string' ? parsed.phoneticNotation.trim() : '',
+        pronunciationTipFr:
+          typeof parsed.pronunciationTipFr === 'string' ? parsed.pronunciationTipFr.trim() : '',
+        registerAndNuanceFr:
+          typeof parsed.registerAndNuanceFr === 'string' ? parsed.registerAndNuanceFr.trim() : '',
+        polishedAlternative:
+          typeof parsed.polishedAlternative === 'string' ? parsed.polishedAlternative.trim() : '',
+        activeSkillsApplied
+      });
+    } catch (err) {
+      const { status, message } = getHttpStatusFromError(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  app.post('/api/gemini/tts', async (req: Request, res: Response) => {
+    const body = (req.body || {}) as {
+      text?: unknown;
+      languageCode?: unknown;
+      voiceName?: unknown;
+      styleHint?: unknown;
+    };
+
+    const rawText = typeof body.text === 'string' ? body.text.trim().slice(0, 600) : '';
+    if (!rawText) {
+      res.status(400).json({ error: 'Texte requis pour la synthèse vocale (TTS).' });
+      return;
+    }
+
+    const voiceName =
+      typeof body.voiceName === 'string' && VALID_TTS_VOICES.has(body.voiceName.trim())
+        ? body.voiceName.trim()
+        : 'Kore';
+    const languageCode =
+      typeof body.languageCode === 'string' && /^[a-zA-Z-]{2,12}$/.test(body.languageCode.trim())
+        ? body.languageCode.trim().toLowerCase()
+        : 'fr';
+    const styleHint =
+      typeof body.styleHint === 'string' && body.styleHint.trim()
+        ? body.styleHint.trim().slice(0, 120)
+        : `Clear, natural native ${languageCode.toUpperCase()} pronunciation`;
+
+    const ttsAi = getGeminiTtsClient();
+    if (!ttsAi) {
+      res.status(503).json({
+        code: 'MISSING_GEMINI_API_KEY',
+        error: 'Clé API Google Gemini manquante côté serveur (GEMINI_API_KEY).'
+      });
+      return;
+    }
+
+    try {
+      const response = await ttsAi.models.generateContent({
+        model: 'gemini-3.8-flash-lite-tts',
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: rawText,
+                speechMetadata: {
+                  style: styleHint
+                }
+              }
+            ]
+          }
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName }
+            }
+          }
+        }
+      });
+
+      const base64Audio =
+        response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+
+      if (!base64Audio) {
+        throw new Error('Réponse audio TTS vide de Google Gemini.');
+      }
+
+      res.json({
+        source: 'gemini-3.8-flash-lite-tts',
+        mimeType: 'audio/wav',
+        voiceName,
+        languageCode,
+        audioBase64: base64Audio
+      });
+    } catch (err) {
+      const { status, message } = getHttpStatusFromError(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
   // ---------------------------------------------------------------------------
   // AI Studio Master & Workspace Skills Registry / Context Endpoints
   // ---------------------------------------------------------------------------
@@ -1258,6 +1487,7 @@ Return valid JSON strictly matching the schema.`;
 
   const httpServer = http.createServer(app);
   attachSmartMemoryDuelWebSocket(httpServer);
+  attachLiveTranslateWebSocket(httpServer, createGeminiClient);
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`English Boost MSZ server listening on http://0.0.0.0:${PORT}`);

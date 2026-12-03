@@ -45,6 +45,7 @@ import { ActiveMemoryPanel } from './ActiveMemoryPanel';
 import { PhoneticMasteryWidget } from './PhoneticMasteryWidget';
 import { SmartMemoryAnalyticsSection } from './SmartMemoryAnalyticsSection';
 import { ChartSectionSkeleton } from './SkeletonLoaders';
+import { LiveTranslationStudio } from './LiveTranslationStudio';
 
 interface CustomTooltipProps {
   active?: boolean;
@@ -322,6 +323,9 @@ interface DashboardViewProps {
   onNavigateLeaderboard?: () => void;
   onLaunchEcosystemModule?: (target: EcosystemLaunchTarget) => void;
   onOpenSmartMemory?: (topic?: string) => void;
+  onOpenLiveTranslation?: () => void;
+  onLiveTranslationTurnXp?: (xp: number) => void;
+  liveStudioSuspended?: boolean;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -332,10 +336,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenFlashcards,
   onNavigateLeaderboard,
   onLaunchEcosystemModule,
-  onOpenSmartMemory
+  onOpenSmartMemory,
+  onOpenLiveTranslation,
+  onLiveTranslationTurnXp,
+  liveStudioSuspended = false
 }) => {
   const shouldReduceMotion = useReducedMotion();
-  const [dashboardTab, setDashboardTab] = useState<'all' | 'mastery' | 'analytics' | 'skill-analytics' | 'curriculum' | 'master-skills' | 'skills'>('all');
+  const [dashboardTab, setDashboardTab] = useState<'all' | 'live-translation' | 'mastery' | 'analytics' | 'skill-analytics' | 'curriculum' | 'master-skills' | 'skills'>('all');
   const [showAdjustModal, setShowAdjustModal] = useState<boolean>(false);
   const [selectedTarget, setSelectedTarget] = useState<number>(user.stats.studyMinutesTarget || 30);
   const [chartMetric, setChartMetric] = useState<'xp' | 'score'>('xp');
@@ -365,6 +372,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const [pdfExportedLabel, setPdfExportedLabel] = useState<string | null>(null);
   const dashboardNavRef = useRef<HTMLElement | null>(null);
+  const liveStudioSectionRef = useRef<HTMLElement | null>(null);
+
+  const handleJumpToLiveTranslation = () => {
+    setDashboardTab('live-translation');
+    requestAnimationFrame(() => {
+      liveStudioSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
 
   const handleExportProgressPdf = async () => {
     if (isExportingPdf) return;
@@ -503,6 +518,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   play_circle
                 </span>
                 <span>Reprendre la session</span>
+              </button>
+            </MotionTooltip>
+
+            <MotionTooltip
+              title="Live Translation"
+              content="Accéder instantanément à l'interprète vocal temps réel FR ⇄ ZH et FR ⇄ EN."
+              placement="bottom"
+            >
+              <button
+                type="button"
+                onClick={handleJumpToLiveTranslation}
+                aria-label="Ouvrir Live Translation dans le tableau de bord"
+                className="min-h-[40px] px-4 py-2 rounded-lg luxury-btn-emerald text-xs font-bold whitespace-nowrap shrink-0 flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 cursor-pointer shadow-md"
+              >
+                <span className="material-symbols-outlined text-base">translate</span>
+                <span>Live Translation</span>
               </button>
             </MotionTooltip>
 
@@ -685,7 +716,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             id: 'all' as const,
             label: 'Vue Complète',
             icon: 'dashboard',
-            tooltip: "Affiche tous vos indicateurs, graphiques D3, objectifs et folios."
+            tooltip: "Affiche tous vos indicateurs, traduction vocale, graphiques D3, objectifs et folios."
+          },
+          {
+            id: 'live-translation' as const,
+            label: 'Live Translation',
+            icon: 'translate',
+            tooltip: "Interprète vocal temps réel Français ⇄ Chinois et Français ⇄ Anglais avec réécoute 24kHz."
           },
           {
             id: 'mastery' as const,
@@ -759,6 +796,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           transition={{ duration: 0.28, ease: luxuryEase }}
           className="flex flex-col gap-4"
         >
+          {(dashboardTab === 'all' || dashboardTab === 'live-translation') && (
+            <motion.section
+              ref={liveStudioSectionRef}
+              aria-label="Traduction Vocale Live en Direct"
+              variants={dashboardCardVariants}
+              initial="hidden"
+              animate="show"
+              className="w-full scroll-mt-24"
+            >
+              <LiveTranslationStudio
+                variant="dashboard"
+                active={!liveStudioSuspended}
+                onExpandModal={onOpenLiveTranslation}
+                onTurnTranslated={onLiveTranslationTurnXp}
+              />
+            </motion.section>
+          )}
           {(dashboardTab === 'all' || dashboardTab === 'mastery') && (
             <>
       {/* Balanced 12-Column Executive Row: Annual Mastery Gauge + Hairline-Divided Weekly Objectives */}

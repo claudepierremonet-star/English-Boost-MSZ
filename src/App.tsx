@@ -119,6 +119,9 @@ import type { SmartMemoryHubTab } from './components/SmartMemoryHubModal';
 const SmartMemoryHubModal = lazy(() =>
   import('./components/SmartMemoryHubModal').then((m) => ({ default: m.SmartMemoryHubModal }))
 );
+const LiveTranslationModal = lazy(() =>
+  import('./components/LiveTranslationModal').then((m) => ({ default: m.LiveTranslationModal }))
+);
 
 const LazyViewFallback: React.FC = () => (
   <div
@@ -223,6 +226,7 @@ export default function App() {
   const [isCinemaOpen, setIsCinemaOpen] = useState<boolean>(false);
   const [isGrammarBattleOpen, setIsGrammarBattleOpen] = useState<boolean>(false);
   const [isPlacementModalOpen, setIsPlacementModalOpen] = useState<boolean>(false);
+  const [isLiveTranslationOpen, setIsLiveTranslationOpen] = useState<boolean>(false);
   const [isGmpQuotaExceeded, setIsGmpQuotaExceeded] = useState<boolean>(false);
 
   useEffect(() => {
@@ -412,6 +416,9 @@ export default function App() {
         break;
       case 'speaking':
         setIsSpeakingOpen(true);
+        break;
+      case 'live_translation':
+        setIsLiveTranslationOpen(true);
         break;
       case 'escape_room':
         setIsEscapeRoomOpen(true);
@@ -629,6 +636,7 @@ export default function App() {
         onOpenInstallModal={() => setIsInstallModalOpen(true)}
         onOpenAuthModal={() => setIsAuthModalOpen(true)}
         onOpenAccentStudio={() => setIsAccentStudioOpen(true)}
+        onOpenLiveTranslation={() => setIsLiveTranslationOpen(true)}
         onOpenShop={() => setIsShopModalOpen(true)}
         cityMapProgression={cityMapProgression}
         onNavigateCityMap={() => {
@@ -1432,6 +1440,12 @@ export default function App() {
                     onOpenFlashcards={() => setIsFlashcardsOpen(true)}
                     onNavigateLeaderboard={() => setActiveTab('classement')}
                     onLaunchEcosystemModule={handleLaunchEcosystemModule}
+                    onOpenLiveTranslation={() => setIsLiveTranslationOpen(true)}
+                    liveStudioSuspended={isLiveTranslationOpen}
+                    onLiveTranslationTurnXp={(xp) => {
+                      handleChallengeComplete(xp);
+                      setUser(getLocalUserProfile());
+                    }}
                     onOpenSmartMemory={(topic) => {
                       setPendingDuelCode(null);
                       setSmartMemoryInitialTopic(topic ?? null);
@@ -1498,6 +1512,7 @@ export default function App() {
                       setActiveTab('carte');
                     }}
                     onOpenAiTutor={() => setIsTutorOpen(true)}
+                    onOpenLiveTranslation={() => setIsLiveTranslationOpen(true)}
                     onOpenEscapeRoom={() => setIsEscapeRoomOpen(true)}
                     onOpenListeningCinema={() => setIsCinemaOpen(true)}
                     onOpenGrammarBattle={() => setIsGrammarBattleOpen(true)}
@@ -1831,6 +1846,20 @@ export default function App() {
               setSmartMemoryInitialTab('overview');
             }}
             onXpEarned={(xp) => {
+              handleChallengeComplete(xp);
+              setUser(getLocalUserProfile());
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* Gemini Live Speech-to-Speech Translation Modal */}
+      {isLiveTranslationOpen && (
+        <Suspense fallback={null}>
+          <LiveTranslationModal
+            isOpen={isLiveTranslationOpen}
+            onClose={() => setIsLiveTranslationOpen(false)}
+            onTurnTranslated={(xp) => {
               handleChallengeComplete(xp);
               setUser(getLocalUserProfile());
             }}

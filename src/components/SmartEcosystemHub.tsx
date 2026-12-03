@@ -41,6 +41,7 @@ export type EcosystemLaunchTarget =
   | 'smart_memory'
   | 'flashcards'
   | 'speaking'
+  | 'live_translation'
   | 'escape_room'
   | 'dialogues'
   | 'listening_cinema'
@@ -244,6 +245,14 @@ export const SmartEcosystemHub: React.FC<SmartEcosystemHubProps> = ({
       icon: 'mic',
       badge: 'UK / US',
       accentClass: 'text-amber-300 border-amber-500/35'
+    },
+    {
+      id: 'live_translation',
+      title: 'Live translation',
+      subtitle: 'Interprète vocal en direct (70+ langues)',
+      icon: 'translate',
+      badge: 'Voix Live',
+      accentClass: 'text-emerald-300 border-emerald-500/40'
     },
     {
       id: 'escape_room',

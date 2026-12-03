@@ -21,6 +21,7 @@ interface PracticeViewProps {
   onOpenCityMap?: () => void;
   onOpenAdventure?: () => void;
   onOpenAiTutor?: () => void;
+  onOpenLiveTranslation?: () => void;
   onOpenEscapeRoom?: () => void;
   onOpenListeningCinema?: () => void;
   onOpenGrammarBattle?: () => void;
@@ -41,6 +42,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   onOpenCityMap,
   onOpenAdventure,
   onOpenAiTutor,
+  onOpenLiveTranslation,
   onOpenEscapeRoom,
   onOpenListeningCinema,
   onOpenGrammarBattle,
@@ -375,8 +377,8 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
         </p>
       </section>
 
-      {/* Immersive Labs Grid: AI Tutor, Escape Room, Listening Cinema, Grammar Battle */}
-      {(onOpenAiTutor || onOpenEscapeRoom || onOpenListeningCinema || onOpenGrammarBattle) && (
+      {/* Immersive Labs Grid: AI Tutor, Live Translation, Escape Room, Listening Cinema, Grammar Battle */}
+      {(onOpenAiTutor || onOpenLiveTranslation || onOpenEscapeRoom || onOpenListeningCinema || onOpenGrammarBattle) && (
         <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {onOpenAiTutor && (
             <button
@@ -475,6 +477,32 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                   </h3>
                   <p className="text-[11px] text-[#d0c5af]/80 line-clamp-1">
                     Brisez le bouclier syntaxique par combos de grammaire.
+                  </p>
+                </div>
+              </div>
+              <span className="material-symbols-outlined text-[#f2ca50] shrink-0">arrow_forward</span>
+            </button>
+          )}
+
+          {onOpenLiveTranslation && (
+            <button
+              type="button"
+              onClick={onOpenLiveTranslation}
+              className="sm:col-span-2 p-4 rounded-2xl luxury-card-surface luxury-card-interactive border border-emerald-500/35 text-left flex items-center justify-between gap-3 cursor-pointer group"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-xl luxury-btn-emerald flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-2xl">translate</span>
+                </div>
+                <div className="min-w-0">
+                  <span className="text-[10px] font-mono font-bold uppercase text-emerald-300">
+                    Gemini Live Audio · Temps Réel
+                  </span>
+                  <h3 className="font-serif font-bold text-sm text-[#dce2f8] group-hover:text-[#f2ca50] truncate">
+                    Live translation (Interprète Vocal Simultané)
+                  </h3>
+                  <p className="text-[11px] text-[#d0c5af]/80 line-clamp-1">
+                    Parole-à-parole instantané Français ⇄ Chinois (中文), Français ⇄ Anglais et 16+ langues avec coach Pinyin/IPA.
                   </p>
                 </div>
               </div>

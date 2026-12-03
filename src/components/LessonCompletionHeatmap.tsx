@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { motion, useReducedMotion, type Variants } from 'framer-motion';
 import * as d3 from 'd3';
 import {
   formatHeatmapDayTooltip,
@@ -12,6 +13,8 @@ import { MotionShimmerBlock } from './SkeletonLoaders';
 interface LessonCompletionHeatmapProps {
   summary: LessonCompletionTimelineSummary;
   loading?: boolean;
+  gridVariants?: Variants;
+  cellVariants?: Variants;
   onAnnotateDay?: (dateKey: string) => void;
 }
 
@@ -66,11 +69,39 @@ function getFilteredIntensity(
   return 0;
 }
 
+const DEFAULT_GRID_VARIANTS: Variants = {
+  hidden: { opacity: 0 },
+  visible: {
+    opacity: 1,
+    transition: {
+      staggerChildren: 0.022,
+      delayChildren: 0.05
+    }
+  }
+};
+
+const DEFAULT_CELL_VARIANTS: Variants = {
+  hidden: { opacity: 0, scale: 0.72 },
+  visible: {
+    opacity: 1,
+    scale: 1,
+    transition: {
+      duration: 0.24,
+      ease: [0.16, 1, 0.3, 1]
+    }
+  }
+};
+
 export const LessonCompletionHeatmap: React.FC<LessonCompletionHeatmapProps> = ({
   summary,
   loading = false,
+  gridVariants,
+  cellVariants,
   onAnnotateDay
 }) => {
+  const prefersReducedMotion = useReducedMotion();
+  const effectiveGridVariants = gridVariants ?? DEFAULT_GRID_VARIANTS;
+  const effectiveCellVariants = cellVariants ?? DEFAULT_CELL_VARIANTS;
   const [filterMode, setFilterMode] = useState<HeatmapFilterMode>('all');
   const [hoveredDateKey, setHoveredDateKey] = useState<string | null>(null);
   const [pinnedDateKey, setPinnedDateKey] = useState<string | null>(null);
@@ -257,7 +288,12 @@ export const LessonCompletionHeatmap: React.FC<LessonCompletionHeatmapProps> = (
     const svgSelection = d3.select(svgRef.current);
     const rectSelection = svgSelection
       .selectAll<SVGRectElement, HeatmapCellDatum>('rect.heatmap-cell')
-      .data(cells, (d) => d.day.dateKey);
+      .data(cells, function (d) {
+        return (
+          d?.day?.dateKey ??
+          (this instanceof Element ? this.getAttribute('data-date-key') ?? '' : '')
+        );
+      });
 
     rectSelection
       .on('mouseenter.heatmapTooltip', function (event: MouseEvent, d: HeatmapCellDatum) {
@@ -271,24 +307,6 @@ export const LessonCompletionHeatmap: React.FC<LessonCompletionHeatmapProps> = (
         setHoveredDateKey((cur) => (cur === d.day.dateKey ? null : cur));
         hideD3Tooltip();
       });
-
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    if (prefersReducedMotion) {
-      rectSelection.interrupt().style('opacity', 1);
-    } else {
-      rectSelection
-        .interrupt()
-        .style('opacity', 0.35)
-        .transition()
-        .duration(220)
-        .delay((_d, i) => Math.min(i * 6, 150))
-        .ease(d3.easeCubicOut)
-        .style('opacity', 1);
-    }
 
     return () => {
       rectSelection.on('.heatmapTooltip', null);
@@ -419,7 +437,12 @@ export const LessonCompletionHeatmap: React.FC<LessonCompletionHeatmapProps> = (
                   aria-label="Heatmap D3 de complétion des leçons sur les 30 derniers jours"
                   className="w-full h-auto select-none overflow-visible"
                 >
-                  <g transform={`translate(${margin.left}, ${margin.top})`}>
+                  <motion.g
+                    transform={`translate(${margin.left}, ${margin.top})`}
+                    initial={prefersReducedMotion ? false : 'hidden'}
+                    animate="visible"
+                    variants={effectiveGridVariants}
+                  >
                     {/* En-têtes des semaines (date de début de colonne) */}
                     {summary.weekHeaders.map((hdr) => {
                       const xPos = colScale(hdr.columnIndex);
@@ -458,7 +481,7 @@ export const LessonCompletionHeatmap: React.FC<LessonCompletionHeatmapProps> = (
                       );
                     })}
 
-                    {/* Cellules des 30 jours générées avec D3 scaleBand, scaleOrdinal et infobulle D3 */}
+                    {/* Cellules des 30 jours générées avec D3 scaleBand, scaleOrdinal, infobulle D3 et apparition séquentielle Framer Motion */}
                     {cells.map((cell) => {
                       const { day, step, x, y, width, height, tooltip } = cell;
                       const isHovered = hoveredDateKey === day.dateKey;
@@ -466,8 +489,11 @@ export const LessonCompletionHeatmap: React.FC<LessonCompletionHeatmapProps> = (
                       const isSelected = isHovered || isPinned;
 
                       return (
-                        <g
+                        <motion.g
                           key={day.dateKey}
+                          variants={effectiveCellVariants}
+                          whileHover={prefersReducedMotion ? undefined : { scale: 1.07 }}
+                          style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
                           role="gridcell"
                           tabIndex={0}
                           aria-label={tooltip.ariaTooltipText}
@@ -497,6 +523,7 @@ export const LessonCompletionHeatmap: React.FC<LessonCompletionHeatmapProps> = (
                           <title>{tooltip.ariaTooltipText}</title>
                           <rect
                             className="heatmap-cell"
+                            data-date-key={day.dateKey}
                             x={x}
                             y={y}
                             width={width}
@@ -540,10 +567,10 @@ export const LessonCompletionHeatmap: React.FC<LessonCompletionHeatmapProps> = (
                               pointerEvents="none"
                             />
                           )}
-                        </g>
+                        </motion.g>
                       );
                     })}
-                  </g>
+                  </motion.g>
                 </svg>
 
                 {/* Infobulle personnalisée pilotée par D3 (date précise & volume horaire d'étude) */}
